@@ -603,10 +603,13 @@ where
             &mut matching_context,
         );
 
-        if applicable_declarations.is_empty() {
+        if applicable_declarations.is_empty()
+            && !matches!(self.pseudo_resolution, PseudoElementResolution::Force)
+        {
             return None;
         }
 
+        // Without declarations this is the root of the rule tree.
         let rule_node = stylist
             .rule_tree()
             .compute_rule_node(&mut applicable_declarations, &self.context.shared.guards);
