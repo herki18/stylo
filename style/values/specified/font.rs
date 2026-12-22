@@ -104,26 +104,55 @@ pub enum SystemFont {
     End, // Just for indexing purposes.
 }
 
-// We don't parse system fonts in servo, but in the interest of not
-// littering a lot of code with `if engine == "gecko"` conditionals,
-// we have a dummy system font module that does nothing
-
+/// System fonts.
+///
+/// Servo has no access to the system fonts, so in the cascade they behave like `font: initial`.
+/// No longhand holds a `System` value, see `WideKeywordDeclaration::system_font`.
+#[repr(u8)]
 #[derive(
     Clone, Copy, Debug, Eq, Hash, MallocSizeOf, PartialEq, SpecifiedValueInfo, ToCss, ToShmem,
 )]
 #[allow(missing_docs)]
 #[cfg(feature = "servo")]
-/// Dummy struct for system font, can never be constructed.
-pub struct SystemFont {
-    #[css(skip)]
-    _forbid_construction: (),
+pub enum SystemFont {
+    /// https://drafts.csswg.org/css-fonts/#valdef-font-caption
+    Caption,
+    /// https://drafts.csswg.org/css-fonts/#valdef-font-icon
+    Icon,
+    /// https://drafts.csswg.org/css-fonts/#valdef-font-menu
+    Menu,
+    /// https://drafts.csswg.org/css-fonts/#valdef-font-message-box
+    MessageBox,
+    /// https://drafts.csswg.org/css-fonts/#valdef-font-small-caption
+    SmallCaption,
+    /// https://drafts.csswg.org/css-fonts/#valdef-font-status-bar
+    StatusBar,
 }
 
-#[allow(missing_docs)]
 #[cfg(feature = "servo")]
 impl SystemFont {
-    pub fn parse(_context: &ParserContext, _input: &mut Parser) -> Result<Self, ()> {
-        Err(())
+    /// Parses a system font keyword.
+    pub fn parse(_context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
+        Ok(try_match_ident_ignore_ascii_case! { input,
+            "caption" => Self::Caption,
+            "icon" => Self::Icon,
+            "menu" => Self::Menu,
+            "message-box" => Self::MessageBox,
+            "small-caption" => Self::SmallCaption,
+            "status-bar" => Self::StatusBar,
+        })
+    }
+
+    /// Returns the keyword of this system font.
+    pub fn to_str(self) -> &'static str {
+        match self {
+            Self::Caption => "caption",
+            Self::Icon => "icon",
+            Self::Menu => "menu",
+            Self::MessageBox => "message-box",
+            Self::SmallCaption => "small-caption",
+            Self::StatusBar => "status-bar",
+        }
     }
 }
 
@@ -710,9 +739,7 @@ impl Parse for FamilyName {
     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
         match SingleFontFamily::parse(context, input) {
             Ok(SingleFontFamily::FamilyName(name)) => Ok(name),
-            Ok(SingleFontFamily::Generic(_)) => {
-                Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError))
-            },
+            Ok(_) => Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError)),
             Err(e) => Err(e),
         }
     }
@@ -2099,6 +2126,9 @@ bitflags! {
         const NEEDS_IC = 1 << 2;
         /// Does the caller need math scales to be retrieved?
         const NEEDS_MATH_SCALES = 1 << 3;
+        /// Return the metrics of the first available font at a font-size of
+        /// `FONT_ASPECT_QUERY_SIZE`, regardless of the requested size and of `font-size-adjust`.
+        const UNADJUSTED_ASPECT = 1 << 4;
     }
 }
 

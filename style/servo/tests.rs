@@ -7,7 +7,7 @@
 use crate::context::QuirksMode;
 use crate::device::Device;
 use crate::device::servo::{FontMetricsProvider, MediaData};
-use crate::font_metrics::FontMetrics;
+use crate::font_metrics::{FONT_ASPECT_QUERY_SIZE, FontMetrics};
 use crate::media_queries::{MediaList, MediaType};
 use crate::properties::style_structs::Font;
 use crate::properties::{
@@ -40,9 +40,12 @@ impl FontMetricsProvider for TestFontMetricsProvider {
         &self,
         _vertical: bool,
         _font: &Font,
-        base_size: Length,
-        _flags: QueryFontMetricsFlags,
+        mut base_size: Length,
+        flags: QueryFontMetricsFlags,
     ) -> FontMetrics {
+        if flags.contains(QueryFontMetricsFlags::UNADJUSTED_ASPECT) {
+            base_size = Length::new(FONT_ASPECT_QUERY_SIZE);
+        }
         FontMetrics {
             x_height: Some(base_size * 0.5),
             zero_advance_measure: Some(base_size),
@@ -276,4 +279,104 @@ fn counters() {
     assert_eq!(specified("counter-increment", "a b 2"), "a 1 b 2");
     assert_eq!(specified("counter-increment", "reversed(a)"), "");
     assert_eq!(specified("counter-set", "a 1"), "a 1");
+}
+
+#[test]
+fn system_font() {
+    set_pref!("layout.css.font-variant-emoji.enabled", true);
+    const LONGHANDS: &[&str] = &[
+        "font-family",
+        "font-size",
+        "font-style",
+        "font-variant-caps",
+        "font-variant-emoji",
+        "font-weight",
+        "line-height",
+    ];
+
+    for font in [
+        "caption",
+        "icon",
+        "menu",
+        "message-box",
+        "small-caption",
+        "status-bar",
+    ] {
+        let block = parse_declarations(&format!("font-variant: small-caps; font: {font}"));
+        assert_eq!(serialize(&block, "font"), font);
+        assert_eq!(serialize(&block, "font-variant"), "");
+        for longhand in LONGHANDS {
+            assert_eq!(serialize(&block, longhand), "", "{longhand}");
+        }
+        let mut css = CssString::new();
+        block.to_css(&mut css).unwrap();
+        assert_eq!(css.to_string(), format!("font: {font};"));
+    }
+
+    // Overriding any longhand makes the shorthand unserializable, even with the initial value.
+    let block = parse_declarations("font: menu; line-height: normal");
+    assert_eq!(serialize(&block, "font"), "");
+    assert_eq!(serialize(&block, "line-height"), "normal");
+    assert_eq!(serialize(&block, "font-size"), "");
+
+    let block = parse_declarations("all: initial; font: menu");
+    assert_eq!(serialize(&block, "all"), "");
+    assert_eq!(serialize(&block, "font"), "menu");
+
+    assert_eq!(specified("font", "menu serif"), "");
+    assert_eq!(specified("font", "initial"), "initial");
+}
+
+#[test]
+fn generic_font_families() {
+    set_pref!("layout.css.extended-generic-font-families.enabled", true);
+    // The font shorthand resets font-variant-emoji, so this can't change while the test runs.
+    set_pref!("layout.css.font-variant-emoji.enabled", true);
+    for family in [
+        "math",
+        "ui-serif",
+        "ui-sans-serif",
+        "ui-monospace",
+        "ui-rounded",
+        "generic(fangsong)",
+        "generic(kai)",
+        "generic(khmer-mul)",
+        "generic(nastaliq)",
+        "-webkit-generic(kai)",
+        "fangsong",
+        "\"ui-serif\"",
+        "\"generic(kai)\"",
+    ] {
+        assert_eq!(specified("font-family", family), family);
+        assert_eq!(
+            specified("font", &format!("1px {family}")),
+            format!("1px {family}")
+        );
+    }
+    for family in ["generic(unknown)", "generic(kai extra)", "generic()"] {
+        assert_eq!(specified("font-family", family), "", "{family}");
+    }
+    // A generic family isn't a <family-name>.
+    assert!(rules("@font-feature-values generic(kai) {}").is_empty());
+}
+
+#[test]
+fn font_size_adjust_from_font() {
+    use crate::values::computed::ToComputedValue;
+    use crate::values::computed::font::FontSizeAdjust;
+    use crate::values::generics::NonNegative;
+    use crate::values::specified::font::{FontSizeAdjust as Specified, FontSizeAdjustFactor};
+
+    let device = device();
+    Context::for_media_query_evaluation(&device, QuirksMode::NoQuirks, |context| {
+        assert_eq!(
+            Specified::ExHeight(FontSizeAdjustFactor::FromFont).to_computed_value(context),
+            FontSizeAdjust::ExHeight(NonNegative(0.5))
+        );
+        // The test font doesn't have a cap-height.
+        assert_eq!(
+            Specified::CapHeight(FontSizeAdjustFactor::FromFont).to_computed_value(context),
+            FontSizeAdjust::None
+        );
+    });
 }

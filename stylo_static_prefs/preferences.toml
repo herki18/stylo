@@ -31,6 +31,7 @@
 "layout.css.display-ruby.enabled" = false
 "layout.css.display-webkit-box.enabled" = false
 "layout.css.ellipse-corners.enabled" = false
+"layout.css.extended-generic-font-families.enabled" = false
 "layout.css.filter-urls.enabled" = false
 "layout.css.first-line.enabled" = false
 "layout.css.fit-content-function.enabled" = true

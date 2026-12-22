@@ -1195,14 +1195,10 @@ impl PropertyDeclaration {
                     value: value.clone(),
                 })
             }
-            PropertyDeclaration::CSSWideKeyword(WideKeywordDeclaration {
-                id,
-                keyword,
-            }) => {
-                return PropertyDeclaration::CSSWideKeyword(WideKeywordDeclaration {
-                    id: id.to_physical(wm),
-                    keyword,
-                })
+            PropertyDeclaration::CSSWideKeyword(ref declaration) => {
+                let mut declaration = declaration.clone();
+                declaration.id = declaration.id.to_physical(wm);
+                return PropertyDeclaration::CSSWideKeyword(declaration);
             }
             PropertyDeclaration::Custom(..) => return self.clone(),
             % for prop in data.longhands:
@@ -1250,6 +1246,7 @@ impl PropertyDeclaration {
                     prop.get_system()
                 }
             % endfor
+            PropertyDeclaration::CSSWideKeyword(ref declaration) => declaration.system_font(),
             _ => None,
         }
     }

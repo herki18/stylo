@@ -612,6 +612,18 @@ pub mod ${property.ident} {
             % if not shorthand.kind and "IS_LEGACY_SHORTHAND" not in shorthand.flags:
             use crate::properties::shorthands::${shorthand.ident}::parse_value;
             % endif
+            % if shorthand.ident == "font" and engine == "servo":
+            if let Ok(font) = input.try_parse(|input| {
+                input.parse_entirely(|input| {
+                    crate::values::specified::font::SystemFont::parse(context, input)
+                })
+            }) {
+                for longhand in crate::properties::ShorthandId::Font.longhands() {
+                    declarations.push(PropertyDeclaration::system_font(longhand, font));
+                }
+                return Ok(());
+            }
+            % endif
             input.parse_entirely(|input| parse_value(context, input)).map(|longhands| {
                 % for sub_property in shorthand.sub_properties:
                 % if sub_property.may_be_disabled_in(shorthand, engine):

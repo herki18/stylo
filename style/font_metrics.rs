@@ -8,6 +8,10 @@
 
 use crate::values::computed::Length;
 
+/// The font-size of the metrics returned for `QueryFontMetricsFlags::UNADJUSTED_ASPECT`. The value
+/// only needs to be large enough to compute precise ratios.
+pub const FONT_ASPECT_QUERY_SIZE: f32 = 1024.0;
+
 /// Represents the font metrics that style needs from a font to compute the
 /// value of certain CSS units like `ex`.
 #[derive(Clone, Debug, PartialEq)]

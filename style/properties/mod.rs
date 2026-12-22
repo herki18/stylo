@@ -34,6 +34,7 @@ use crate::stylesheets::{CssRuleType, CssRuleTypes, Origin};
 use crate::stylist::Stylist;
 use crate::substitution::{self, SubstitutionFunctionKind, SubstitutionResult};
 use crate::typed_om::{ToTyped, TypedValue};
+use crate::values::specified::font::SystemFont;
 use crate::values::{computed, serialize_atom_name};
 use arrayvec::{ArrayVec, Drain as ArrayVecDrain};
 use cssparser::{Parser, match_ignore_ascii_case};
@@ -157,18 +158,48 @@ impl CSSWideKeyword {
 }
 
 /// A declaration using a CSS-wide keyword.
-#[derive(Clone, PartialEq, ToCss, ToShmem, MallocSizeOf)]
+#[derive(Clone, PartialEq, ToShmem, MallocSizeOf)]
 pub struct WideKeywordDeclaration {
-    #[css(skip)]
     id: LonghandId,
     /// The CSS-wide keyword.
     pub keyword: CSSWideKeyword,
+    /// The system font keyword, if the declaration comes from a `font` shorthand with one.
+    ///
+    /// Such a declaration cascades like `initial`, but it serializes as an empty string, and only
+    /// the `font` shorthand can serialize the keyword.
+    #[cfg(feature = "servo")]
+    system_font: Option<SystemFont>,
+}
+
+impl WideKeywordDeclaration {
+    #[inline]
+    fn system_font(&self) -> Option<SystemFont> {
+        #[cfg(feature = "servo")]
+        return self.system_font;
+        #[cfg(feature = "gecko")]
+        return None;
+    }
+}
+
+impl ToCss for WideKeywordDeclaration {
+    fn to_css<W>(&self, dest: &mut CssWriter<W>) -> fmt::Result
+    where
+        W: Write,
+    {
+        if self.system_font().is_some() {
+            return Ok(());
+        }
+        self.keyword.to_css(dest)
+    }
 }
 
 // XXX Switch back to ToTyped derive once it can automatically handle structs
 // Tracking in bug 1991631
 impl ToTyped for WideKeywordDeclaration {
     fn to_typed(&self, dest: &mut ThinVec<TypedValue>) -> Result<(), ()> {
+        if self.system_font().is_some() {
+            return Err(());
+        }
         self.keyword.to_typed(dest)
     }
 }
@@ -754,6 +785,22 @@ impl ShorthandId {
             return None;
         }
 
+        // Servo represents system fonts as CSS-wide keywords. Only the font shorthand can represent
+        // them, and only if they set all of its longhands.
+        #[cfg(feature = "servo")]
+        if matches!(
+            self,
+            ShorthandId::All | ShorthandId::Font | ShorthandId::FontVariant
+        ) && let Some(font) = declarations.iter().find_map(|d| d.get_system())
+        {
+            if self == ShorthandId::Font
+                && declarations.iter().all(|d| d.get_system() == Some(font))
+            {
+                return Some(AppendableValue::Css(font.to_str()));
+            }
+            return None;
+        }
+
         // Check whether they are all the same CSS-wide keyword.
         if let Some(keyword) = first_declaration.get_css_wide_keyword() {
             if rest().all(|d| d.get_css_wide_keyword() == Some(keyword)) {
@@ -894,7 +941,23 @@ impl PropertyDeclaration {
     /// Returns a CSS-wide keyword declaration for a given property.
     #[inline]
     pub fn css_wide_keyword(id: LonghandId, keyword: CSSWideKeyword) -> Self {
-        Self::CSSWideKeyword(WideKeywordDeclaration { id, keyword })
+        Self::CSSWideKeyword(WideKeywordDeclaration {
+            id,
+            keyword,
+            #[cfg(feature = "servo")]
+            system_font: None,
+        })
+    }
+
+    /// Returns the declaration for a longhand of the font shorthand when that is a system font.
+    #[cfg(feature = "servo")]
+    #[inline]
+    pub(crate) fn system_font(id: LonghandId, font: SystemFont) -> Self {
+        Self::CSSWideKeyword(WideKeywordDeclaration {
+            id,
+            keyword: CSSWideKeyword::Initial,
+            system_font: Some(font),
+        })
     }
 
     /// Returns a CSS-wide keyword if the declaration's value is one.

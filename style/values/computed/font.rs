@@ -6,6 +6,8 @@
 
 use crate::Atom;
 use crate::derives::*;
+#[cfg(feature = "servo")]
+use crate::font_metrics::FONT_ASPECT_QUERY_SIZE;
 use crate::parser::{Parse, ParserContext};
 use crate::properties::CSSWideKeyword;
 use crate::typed_om::{ToTyped, TypedValue};
@@ -24,6 +26,8 @@ use crate::values::specified::font::{
 };
 use crate::values::specified::length::{FontBaseSize, LineHeightBase};
 use crate::values::{CSSInteger, StyleParseErrorKind};
+#[cfg(feature = "servo")]
+use cssparser::Token;
 use cssparser::{CssStringWriter, Parser, serialize_identifier};
 use malloc_size_of::{MallocSizeOf, MallocSizeOfOps};
 use num_traits::abs;
@@ -451,11 +455,18 @@ impl FontFamily {
         generic_font_family!(MONOSPACE, Monospace);
         generic_font_family!(CURSIVE, Cursive);
         generic_font_family!(FANTASY, Fantasy);
-        #[cfg(feature = "gecko")]
         generic_font_family!(MATH, Math);
         #[cfg(feature = "gecko")]
         generic_font_family!(MOZ_EMOJI, MozEmoji);
         generic_font_family!(SYSTEM_UI, SystemUi);
+        #[cfg(feature = "servo")]
+        generic_font_family!(UI_SERIF, UiSerif);
+        #[cfg(feature = "servo")]
+        generic_font_family!(UI_SANS_SERIF, UiSansSerif);
+        #[cfg(feature = "servo")]
+        generic_font_family!(UI_MONOSPACE, UiMonospace);
+        #[cfg(feature = "servo")]
+        generic_font_family!(UI_ROUNDED, UiRounded);
 
         let family = match generic {
             GenericFontFamily::None => {
@@ -467,11 +478,18 @@ impl FontFamily {
             GenericFontFamily::Monospace => &*MONOSPACE,
             GenericFontFamily::Cursive => &*CURSIVE,
             GenericFontFamily::Fantasy => &*FANTASY,
-            #[cfg(feature = "gecko")]
             GenericFontFamily::Math => &*MATH,
             #[cfg(feature = "gecko")]
             GenericFontFamily::MozEmoji => &*MOZ_EMOJI,
             GenericFontFamily::SystemUi => &*SYSTEM_UI,
+            #[cfg(feature = "servo")]
+            GenericFontFamily::UiSerif => &*UI_SERIF,
+            #[cfg(feature = "servo")]
+            GenericFontFamily::UiSansSerif => &*UI_SANS_SERIF,
+            #[cfg(feature = "servo")]
+            GenericFontFamily::UiMonospace => &*UI_MONOSPACE,
+            #[cfg(feature = "servo")]
+            GenericFontFamily::UiRounded => &*UI_ROUNDED,
         };
         debug_assert_eq!(
             *family.families.iter().next().unwrap(),
@@ -633,10 +651,57 @@ pub enum SingleFontFamily {
     FamilyName(FamilyName),
     /// Generic family name.
     Generic(GenericFontFamily),
+    /// A script-specific generic family.
+    #[cfg(feature = "servo")]
+    #[css(function = "generic")]
+    GenericScriptSpecific(GenericFontFamilyScript),
+    /// A script-specific generic family with the legacy prefix.
+    #[cfg(feature = "servo")]
+    #[css(function = "-webkit-generic")]
+    WebkitGenericScriptSpecific(GenericFontFamilyScript),
 }
 
 fn system_ui_enabled(_: &ParserContext) -> bool {
     crate::pref!("layout.css.system-ui.enabled")
+}
+
+fn extended_generics_enabled(_: &ParserContext) -> bool {
+    crate::pref!(
+        "layout.css.extended-generic-font-families.enabled",
+        gecko = true
+    )
+}
+
+/// The argument of the script-specific `generic()` font families.
+/// <https://drafts.csswg.org/css-fonts-4/#script-specific-generics>
+#[cfg(feature = "servo")]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Deserialize,
+    Eq,
+    Hash,
+    MallocSizeOf,
+    Parse,
+    PartialEq,
+    Serialize,
+    ToCss,
+    ToComputedValue,
+    ToResolvedValue,
+    ToShmem,
+)]
+#[repr(u8)]
+pub enum GenericFontFamilyScript {
+    /// Chinese Fang Song style.
+    #[css(keyword = "fangsong")]
+    FangSong,
+    /// Chinese Kai style.
+    Kai,
+    /// Khmer Mul style.
+    KhmerMul,
+    /// Nastaliq style.
+    Nastaliq,
 }
 
 /// A generic font-family name.
@@ -678,10 +743,22 @@ pub enum GenericFontFamily {
     Monospace,
     Cursive,
     Fantasy,
-    #[cfg(feature = "gecko")]
+    #[parse(condition = "extended_generics_enabled")]
     Math,
     #[parse(condition = "system_ui_enabled")]
     SystemUi,
+    #[cfg(feature = "servo")]
+    #[parse(condition = "extended_generics_enabled")]
+    UiSerif,
+    #[cfg(feature = "servo")]
+    #[parse(condition = "extended_generics_enabled")]
+    UiSansSerif,
+    #[cfg(feature = "servo")]
+    #[parse(condition = "extended_generics_enabled")]
+    UiMonospace,
+    #[cfg(feature = "servo")]
+    #[parse(condition = "extended_generics_enabled")]
+    UiRounded,
     /// An internal value for emoji font selection.
     #[css(skip)]
     #[cfg(feature = "gecko")]
@@ -694,9 +771,11 @@ impl GenericFontFamily {
     /// the user. See bug 789788 and bug 1730098.
     pub(crate) fn valid_for_user_font_prioritization(self) -> bool {
         match self {
-            Self::None | Self::Cursive | Self::Fantasy | Self::SystemUi => false,
+            Self::None | Self::Cursive | Self::Fantasy | Self::Math | Self::SystemUi => false,
             #[cfg(feature = "gecko")]
-            Self::Math | Self::MozEmoji => false,
+            Self::MozEmoji => false,
+            #[cfg(feature = "servo")]
+            Self::UiSerif | Self::UiSansSerif | Self::UiMonospace | Self::UiRounded => false,
             Self::Serif | Self::SansSerif | Self::Monospace => true,
         }
     }
@@ -758,6 +837,26 @@ impl Parse for SingleFontFamily {
 
         if let Ok(generic) = input.try_parse(|i| GenericFontFamily::parse(context, i)) {
             return Ok(SingleFontFamily::Generic(generic));
+        }
+
+        #[cfg(feature = "servo")]
+        if extended_generics_enabled(context)
+            && let Ok(family) = input.try_parse(|input| {
+                let constructor = match *input.next()? {
+                    Token::Function(ref name) if name.eq_ignore_ascii_case("generic") => {
+                        SingleFontFamily::GenericScriptSpecific
+                    },
+                    Token::Function(ref name) if name.eq_ignore_ascii_case("-webkit-generic") => {
+                        SingleFontFamily::WebkitGenericScriptSpecific
+                    },
+                    _ => return Err(ParseError::unexpected_token()),
+                };
+                input
+                    .parse_nested_block(GenericFontFamilyScript::parse)
+                    .map(constructor)
+            })
+        {
+            return Ok(family);
         }
 
         let first_ident = input.expect_ident_cloned()?;
@@ -840,6 +939,13 @@ impl FontFamilyList {
                         target_index = Some(i);
                     }
                 },
+                #[cfg(feature = "servo")]
+                SingleFontFamily::GenericScriptSpecific(..)
+                | SingleFontFamily::WebkitGenericScriptSpecific(..) => {
+                    if target_index.is_none() {
+                        target_index = Some(i);
+                    }
+                },
             }
         }
 
@@ -901,7 +1007,12 @@ impl ToComputedValue for specified::FontSizeAdjust {
             } else {
                 FontMetricsOrientation::Horizontal
             };
+            #[cfg(feature = "servo")]
+            let flags = flags | QueryFontMetricsFlags::UNADJUSTED_ASPECT;
             let metrics = context.query_font_metrics(FontBaseSize::CurrentStyle, orient, flags);
+            #[cfg(feature = "servo")]
+            let font_size = Length::new(FONT_ASPECT_QUERY_SIZE);
+            #[cfg(feature = "gecko")]
             let font_size = context
                 .style()
                 .get_font()
@@ -922,6 +1033,13 @@ impl ToComputedValue for specified::FontSizeAdjust {
                     },
                     specified::FontSizeAdjustFactor::FromFont => {
                         let (metrics, font_size) = font_metrics($vertical, $flags);
+                        // "Computes to the <number> corresponding to the specified metric of the
+                        //  first available font, if it exists. Otherwise, the same as none."
+                        // https://drafts.csswg.org/css-fonts-5/#valdef-font-size-adjust-from-font
+                        #[cfg(feature = "servo")]
+                        if metrics.$field.is_none() {
+                            return FontSizeAdjust::None;
+                        }
                         let ratio = if let Some(metric) = metrics.$field {
                             metric / font_size
                         } else if $fallback >= 0.0 {
