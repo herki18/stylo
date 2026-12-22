@@ -4744,6 +4744,14 @@ pub mod tests {
     }
 
     #[test]
+    fn test_scope_in_has() {
+        assert_eq!(
+            parse(":has(> :scope)").unwrap().to_css_string(),
+            ":has(> :scope)"
+        );
+    }
+
+    #[test]
     fn test_pseudo_iter() {
         let list = parse("q::before").unwrap();
         let selector = &list.slice()[0];

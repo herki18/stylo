@@ -628,11 +628,13 @@ fn relative_selector_match_early<E: Element>(
     element: E,
     context: &mut MatchingContext<E::Impl>,
 ) -> Option<bool> {
+    let can_cache = can_cache_relative_selector(selector, context);
     // See if we can return a cached result.
-    if let Some(cached) = context
-        .selector_caches
-        .relative_selector
-        .lookup(element.opaque(), selector)
+    if can_cache
+        && let Some(cached) = context
+            .selector_caches
+            .relative_selector
+            .lookup(element.opaque(), selector)
     {
         return Some(cached.matched());
     }
@@ -643,14 +645,29 @@ fn relative_selector_match_early<E: Element>(
         .fast_reject(element, selector, context.quirks_mode())
     {
         // Alright, add as unmatched to cache.
-        context.selector_caches.relative_selector.add(
-            element.opaque(),
-            selector,
-            RelativeSelectorCachedMatch::NotMatched,
-        );
+        if can_cache {
+            context.selector_caches.relative_selector.add(
+                element.opaque(),
+                selector,
+                RelativeSelectorCachedMatch::NotMatched,
+            );
+        }
         return Some(false);
     }
     None
+}
+
+/// Whether the result of matching `selector` depends only on its anchor.
+///
+/// The cache is keyed on the anchor and the selector, so it can't hold results that also depend on
+/// the scoping root.
+#[inline]
+fn can_cache_relative_selector<Impl: SelectorImpl>(
+    selector: &RelativeSelector<Impl>,
+    context: &MatchingContext<Impl>,
+) -> bool {
+    context.scope_element.is_none()
+        || !(selector.selector.has_scope_selector() || selector.selector.has_parent_selector())
 }
 
 fn match_relative_selectors<E: Element>(
@@ -715,15 +732,17 @@ fn do_match_relative_selectors<E: Element>(
         }
 
         let matched = matches_relative_selector(relative_selector, element, context, rightmost);
-        context.selector_caches.relative_selector.add(
-            element.opaque(),
-            relative_selector,
-            if matched {
-                RelativeSelectorCachedMatch::Matched
-            } else {
-                RelativeSelectorCachedMatch::NotMatched
-            },
-        );
+        if can_cache_relative_selector(relative_selector, context) {
+            context.selector_caches.relative_selector.add(
+                element.opaque(),
+                relative_selector,
+                if matched {
+                    RelativeSelectorCachedMatch::Matched
+                } else {
+                    RelativeSelectorCachedMatch::NotMatched
+                },
+            );
+        }
         if matched {
             return true;
         }
@@ -1661,6 +1680,13 @@ mod tests {
     #[derive(Clone, Copy, Debug)]
     struct TestElement<'a>(&'a TestNode<'a>);
 
+    impl<'a> TestElement<'a> {
+        fn set_only_child(self, child: Self) {
+            self.0.first_child.set(Some(child));
+            child.0.parent.set(Some(self));
+        }
+    }
+
     impl Element for TestElement<'_> {
         type Impl = DummySelectorImpl;
 
@@ -1801,6 +1827,32 @@ mod tests {
             NeedsSelectorFlags::No,
             MatchingForInvalidation::No,
         )
+    }
+
+    #[test]
+    fn has_scope_does_not_share_results_between_scopes() {
+        let nodes = ["root", "parent", "child"].map(|name| TestNode {
+            name,
+            ..Default::default()
+        });
+        let [root, parent, child] = [0, 1, 2].map(|i| TestElement(&nodes[i]));
+        root.set_only_child(parent);
+        parent.set_only_child(child);
+
+        let selector = parse(":has(> :scope)");
+        let mut caches = SelectorCaches::default();
+        let mut context = matching_context(MatchingMode::Normal, &mut caches);
+
+        context.scope_element = Some(root.opaque());
+        assert!(!matches_selector_list(&selector, parent, &mut context));
+
+        context.scope_element = Some(child.opaque());
+        assert!(matches_selector_list(&selector, parent, &mut context));
+        assert!(!matches_selector_list(&selector, child, &mut context));
+
+        context.scope_element = Some(parent.opaque());
+        assert!(!matches_selector_list(&selector, parent, &mut context));
+        assert!(matches_selector_list(&selector, root, &mut context));
     }
 
     #[test]
