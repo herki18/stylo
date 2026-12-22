@@ -487,3 +487,32 @@ fn servo_only_properties() {
         assert_eq!(specified(property, value), expected, "{property}: {value}");
     }
 }
+
+#[test]
+fn initial_letter() {
+    use crate::values::computed::ToComputedValue;
+    use crate::values::specified::text::InitialLetter;
+    use style_traits::ToCss;
+
+    set_pref!("layout.css.initial-letter.enabled", true);
+    let device = device();
+    let url_data = url_data();
+    let parser_context = parser_context(&url_data);
+    Context::for_media_query_evaluation(&device, QuirksMode::NoQuirks, |context| {
+        for (value, expected, computed) in [
+            ("normal", "normal", "normal"),
+            ("2.6", "2.6", "2.6 2"),
+            ("drop 2.6", "2.6 drop", "2.6 2"),
+            ("2.6 drop", "2.6 drop", "2.6 2"),
+            ("raise 2.6", "2.6 raise", "2.6 1"),
+            ("2.6 4", "2.6 4", "2.6 4"),
+        ] {
+            assert_eq!(specified("initial-letter", value), expected);
+            let value = InitialLetter::parse(&parser_context, &mut Parser::new(value)).unwrap();
+            assert_eq!(value.to_computed_value(context).to_css_string(), computed);
+        }
+    });
+    for value in ["0.5", "2 0", "drop", "2 3 drop", "drop 2 3", "drop 2 raise"] {
+        assert_eq!(specified("initial-letter", value), "", "{value}");
+    }
+}

@@ -26,7 +26,56 @@ use style_traits::{CssWriter, ParseError, StyleParseErrorKind, ToCss};
 use style_traits::{KeywordsCollectFn, SpecifiedValueInfo};
 
 /// A specified type for the `initial-letter` property.
-pub type InitialLetter = GenericInitialLetter<Number, Integer>;
+pub type InitialLetter = GenericInitialLetter<Number, InitialLetterSink>;
+
+/// The specified sink of the `initial-letter` property.
+#[derive(Clone, Debug, MallocSizeOf, PartialEq, SpecifiedValueInfo, ToCss, ToShmem, ToTyped)]
+pub enum InitialLetterSink {
+    /// Not specified, which is the same as `drop`.
+    #[css(skip)]
+    Unspecified,
+    /// The size, floored to an integer.
+    Drop,
+    /// The same as 1.
+    Raise,
+    /// An explicit sink.
+    Integer(Integer),
+}
+
+impl crate::Zero for InitialLetterSink {
+    fn zero() -> Self {
+        Self::Unspecified
+    }
+
+    fn is_zero(&self) -> bool {
+        matches!(*self, Self::Unspecified)
+    }
+}
+
+impl ToComputedValue for InitialLetter {
+    type ComputedValue = computed::InitialLetter;
+
+    fn to_computed_value(&self, context: &Context) -> Self::ComputedValue {
+        let size = self.size.to_computed_value(context);
+        let sink = match self.sink {
+            InitialLetterSink::Unspecified | InitialLetterSink::Drop => size.floor() as i32,
+            InitialLetterSink::Raise => 1,
+            InitialLetterSink::Integer(ref sink) => sink.to_computed_value(context),
+        };
+        Self::ComputedValue { size, sink }
+    }
+
+    fn from_computed_value(computed: &Self::ComputedValue) -> Self {
+        Self {
+            size: Number::from_computed_value(&computed.size),
+            sink: if computed.sink == 0 {
+                InitialLetterSink::Unspecified
+            } else {
+                InitialLetterSink::Integer(Integer::from_computed_value(&computed.sink))
+            },
+        }
+    }
+}
 
 /// A spacing value used by either the `letter-spacing` or `word-spacing` properties.
 #[derive(Clone, Debug, MallocSizeOf, PartialEq, SpecifiedValueInfo, ToCss, ToShmem, ToTyped)]
@@ -152,10 +201,24 @@ impl Parse for InitialLetter {
         {
             return Ok(Self::normal());
         }
+        // <number [1,∞]> <integer [1,∞]> | <number [1,∞]> && [ drop | raise ]?
+        fn parse_keyword(input: &mut Parser) -> Result<InitialLetterSink, ParseError> {
+            Ok(try_match_ident_ignore_ascii_case! { input,
+                "drop" => InitialLetterSink::Drop,
+                "raise" => InitialLetterSink::Raise,
+            })
+        }
+        let keyword = input.try_parse(parse_keyword).ok();
         let size = Number::parse_at_least_one(context, input)?;
-        let sink = input
-            .try_parse(|i| Integer::parse_positive(context, i))
-            .unwrap_or_else(|_| crate::Zero::zero());
+        let sink = keyword
+            .or_else(|| {
+                input
+                    .try_parse(|i| Integer::parse_positive(context, i))
+                    .map(InitialLetterSink::Integer)
+                    .ok()
+            })
+            .or_else(|| input.try_parse(parse_keyword).ok())
+            .unwrap_or(InitialLetterSink::Unspecified);
         Ok(Self { size, sink })
     }
 }

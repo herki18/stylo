@@ -92,17 +92,16 @@ impl<Integer: ToCss + PartialEq> ToCss for GenericHyphenateLimitChars<Integer> {
     MallocSizeOf,
     PartialEq,
     SpecifiedValueInfo,
-    ToComputedValue,
     ToResolvedValue,
     ToShmem,
     ToTyped,
 )]
 #[repr(C)]
-pub struct GenericInitialLetter<Number, Integer> {
+pub struct GenericInitialLetter<Number, Sink> {
     /// The size, >=1, or 0 if `normal`.
     pub size: Number,
-    /// The sink, >=1, if specified, 0 otherwise.
-    pub sink: Integer,
+    /// The sink, >=1, or 0 if `normal` or not specified.
+    pub sink: Sink,
 }
 
 pub use self::GenericInitialLetter as InitialLetter;
