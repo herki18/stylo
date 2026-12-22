@@ -251,3 +251,29 @@ fn font_feature_values_rule() {
         assert!(serialized.contains(block), "missing {block}: {serialized}");
     }
 }
+
+#[test]
+fn counters() {
+    set_pref!("layout.css.counters.enabled", true);
+    for (value, expected) in [
+        ("none", "none"),
+        ("a", "a 0"),
+        ("a 5 b -5", "a 5 b -5"),
+        ("a /* comment */ +7", "a 7"),
+        ("reversed(a)", "reversed(a)"),
+        ("reversed(a) 3", "reversed(a) 3"),
+        ("a 2147483648 b -2147483649", "a 2147483648 b -2147483649"),
+        (
+            "a 99999999999999999999 b -99999999999999999999",
+            "a 9223372036854775807 b -9223372036854775807",
+        ),
+        ("a calc(1 + 2)", "a calc(3)"),
+        ("a 1.5", ""),
+        ("5", ""),
+    ] {
+        assert_eq!(specified("counter-reset", value), expected, "{value}");
+    }
+    assert_eq!(specified("counter-increment", "a b 2"), "a 1 b 2");
+    assert_eq!(specified("counter-increment", "reversed(a)"), "");
+    assert_eq!(specified("counter-set", "a 1"), "a 1");
+}

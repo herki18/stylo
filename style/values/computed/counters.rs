@@ -11,13 +11,13 @@ use crate::values::generics::counters::CounterReset as GenericCounterReset;
 use crate::values::generics::counters::CounterSet as GenericCounterSet;
 
 /// A computed value for the `counter-increment` property.
-pub type CounterIncrement = GenericCounterIncrement<i32>;
+pub type CounterIncrement = GenericCounterIncrement<i64>;
 
 /// A computed value for the `counter-reset` property.
-pub type CounterReset = GenericCounterReset<i32>;
+pub type CounterReset = GenericCounterReset<i64>;
 
 /// A computed value for the `counter-set` property.
-pub type CounterSet = GenericCounterSet<i32>;
+pub type CounterSet = GenericCounterSet<i64>;
 
 /// A computed value for the `content` property.
 pub type Content = generics::GenericContent<Image>;

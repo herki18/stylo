@@ -1846,6 +1846,30 @@ impl Stylist {
         None
     }
 
+    /// Returns the names of the `@counter-style` rules that `element` can reference, without
+    /// duplicates.
+    ///
+    /// Counter style names are tree-scoped, so these are the names defined in the document and in
+    /// the shadow trees that contain the element.
+    /// <https://drafts.csswg.org/css-counter-styles-3/#the-counter-style-rule>
+    pub fn counter_style_names_for_element<E>(&self, element: E) -> PrecomputedHashSet<Atom>
+    where
+        E: TElement,
+    {
+        let mut names = PrecomputedHashSet::default();
+        let mut shadow_root = element.ultimate_originating_element().containing_shadow();
+        while let Some(root) = shadow_root {
+            if let Some(data) = root.style_data() {
+                names.extend(data.extra_data.counter_styles.keys().cloned());
+            }
+            shadow_root = root.host().containing_shadow();
+        }
+        for (data, _) in self.iter_extra_data_origins() {
+            names.extend(data.counter_styles.keys().cloned());
+        }
+        names
+    }
+
     /// Returns the registered `@keyframes` animation for the specified name.
     #[inline]
     pub fn lookup_keyframes<'a, E>(

@@ -5,8 +5,10 @@
 //! Specified types for counter properties.
 
 use crate::counter_style::CounterStyle;
+use crate::derives::*;
 use crate::parser::{Parse, ParserContext};
 use crate::values::CustomIdent;
+use crate::values::computed::{Context, ToComputedValue};
 use crate::values::generics::counters as generics;
 use crate::values::generics::counters::CounterPair;
 use crate::values::specified::Integer;
@@ -14,6 +16,67 @@ use crate::values::specified::image::Image;
 use cssparser::{Parser, Token, match_ignore_ascii_case};
 use selectors::parser::SelectorParseErrorKind;
 use style_traits::{ParseError, StyleParseErrorKind};
+
+/// The specified value of a counter.
+///
+/// Counters are 64-bit so that incrementing or decrementing them from any 32-bit start value
+/// (which is what `<ol start>` can represent) doesn't overflow.
+#[derive(Clone, Debug, MallocSizeOf, PartialEq, SpecifiedValueInfo, ToCss, ToShmem)]
+pub enum CounterInteger {
+    /// An integer literal, or `i64::MIN` for a `reversed()` counter without a value.
+    Literal(i64),
+    /// Any other `<integer>`, like a `calc()` expression.
+    Integer(Integer),
+}
+
+impl PartialEq<i64> for CounterInteger {
+    fn eq(&self, other: &i64) -> bool {
+        matches!(*self, Self::Literal(value) if value == *other)
+    }
+}
+
+impl ToComputedValue for CounterInteger {
+    type ComputedValue = i64;
+
+    fn to_computed_value(&self, context: &Context) -> i64 {
+        match *self {
+            Self::Literal(value) => value,
+            Self::Integer(ref integer) => integer.to_computed_value(context).into(),
+        }
+    }
+
+    fn from_computed_value(computed: &i64) -> Self {
+        Self::Literal(*computed)
+    }
+}
+
+impl Parse for CounterInteger {
+    fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
+        input.skip_whitespace();
+        let start = input.position();
+        let literal = input.try_parse(|input| match *input.next()? {
+            Token::Number {
+                int_value: Some(clamped),
+                ..
+            } => Ok(clamped),
+            _ => Err(ParseError::unexpected_token()),
+        });
+        let Ok(clamped) = literal else {
+            return Ok(Self::Integer(Integer::parse(context, input)?));
+        };
+        // The token only has the value clamped to 32 bits, so parse its text again. That can only
+        // fail due to overflow.
+        let value = input.slice_from(start).parse().unwrap_or(if clamped < 0 {
+            i64::MIN
+        } else {
+            i64::MAX
+        });
+        // The spec says that values must be clamped to the valid range, and we reserve i64::MIN as
+        // an internal magic value.
+        // https://drafts.csswg.org/css-lists/#auto-numbering
+        Ok(Self::Literal(value.max(i64::MIN + 1)))
+    }
+}
 
 #[derive(PartialEq)]
 enum CounterType {
@@ -23,7 +86,7 @@ enum CounterType {
 }
 
 impl CounterType {
-    fn default_value(&self) -> i32 {
+    fn default_value(&self) -> i64 {
         match *self {
             Self::Increment => 1,
             Self::Reset | Self::Set => 0,
@@ -32,7 +95,7 @@ impl CounterType {
 }
 
 /// A specified value for the `counter-increment` property.
-pub type CounterIncrement = generics::GenericCounterIncrement<Integer>;
+pub type CounterIncrement = generics::GenericCounterIncrement<CounterInteger>;
 
 impl Parse for CounterIncrement {
     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
@@ -45,7 +108,7 @@ impl Parse for CounterIncrement {
 }
 
 /// A specified value for the `counter-set` property.
-pub type CounterSet = generics::GenericCounterSet<Integer>;
+pub type CounterSet = generics::GenericCounterSet<CounterInteger>;
 
 impl Parse for CounterSet {
     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
@@ -54,7 +117,7 @@ impl Parse for CounterSet {
 }
 
 /// A specified value for the `counter-reset` property.
-pub type CounterReset = generics::GenericCounterReset<Integer>;
+pub type CounterReset = generics::GenericCounterReset<CounterInteger>;
 
 impl Parse for CounterReset {
     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {
@@ -70,7 +133,7 @@ fn parse_counters(
     context: &ParserContext,
     input: &mut Parser,
     counter_type: CounterType,
-) -> Result<Vec<CounterPair<Integer>>, ParseError> {
+) -> Result<Vec<CounterPair<CounterInteger>>, ParseError> {
     if input
         .try_parse(|input| input.expect_ident_matching("none"))
         .is_ok()
@@ -94,23 +157,15 @@ fn parse_counters(
             Err(_) => break,
         };
 
-        let value = match input.try_parse(|input| Integer::parse(context, input)) {
-            Ok(start) => {
-                if start.get() == Some(i32::MIN) {
-                    // The spec says that values must be clamped to the valid range,
-                    // and we reserve i32::MIN as an internal magic value.
-                    // https://drafts.csswg.org/css-lists/#auto-numbering
-                    Integer::new(i32::MIN + 1)
+        let value = input
+            .try_parse(|input| CounterInteger::parse(context, input))
+            .unwrap_or_else(|_| {
+                CounterInteger::Literal(if is_reversed {
+                    i64::MIN
                 } else {
-                    start
-                }
-            },
-            _ => Integer::new(if is_reversed {
-                i32::MIN
-            } else {
-                counter_type.default_value()
-            }),
-        };
+                    counter_type.default_value()
+                })
+            });
         counters.push(CounterPair {
             name,
             value,

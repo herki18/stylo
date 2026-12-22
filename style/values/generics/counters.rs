@@ -27,6 +27,9 @@ pub struct GenericCounterPair<Integer> {
     /// The name of the counter.
     pub name: CustomIdent,
     /// The value of the counter / increment / etc.
+    ///
+    /// `i64::MIN` is reserved for a `reversed()` counter without an explicit value. Specified
+    /// values are clamped so that they're always larger.
     pub value: Integer,
     /// If true, then this represents `reversed(name)`.
     /// NOTE: It can only be true on `counter-reset` values.
@@ -36,7 +39,7 @@ pub use self::GenericCounterPair as CounterPair;
 
 impl<Integer> ToCss for CounterPair<Integer>
 where
-    Integer: ToCss + PartialEq<i32>,
+    Integer: ToCss + PartialEq<i64>,
 {
     fn to_css<W>(&self, dest: &mut CssWriter<W>) -> fmt::Result
     where
@@ -48,7 +51,7 @@ where
         self.name.to_css(dest)?;
         if self.is_reversed {
             dest.write_char(')')?;
-            if self.value == i32::MIN {
+            if self.value == i64::MIN {
                 return Ok(());
             }
         }
