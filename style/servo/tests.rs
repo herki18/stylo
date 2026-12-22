@@ -9,6 +9,7 @@ use crate::device::Device;
 use crate::device::servo::{FontMetricsProvider, MediaData};
 use crate::font_metrics::{FONT_ASPECT_QUERY_SIZE, FontMetrics};
 use crate::media_queries::{MediaList, MediaType};
+use crate::parser::{Parse, ParserContext};
 use crate::properties::style_structs::Font;
 use crate::properties::{
     ComputedValues, PropertyDeclarationBlock, PropertyId, parse_style_attribute,
@@ -25,10 +26,11 @@ use crate::stylist::Stylist;
 use crate::values::computed::font::GenericFontFamily;
 use crate::values::computed::{Context, Length};
 use crate::values::specified::font::QueryFontMetricsFlags;
+use cssparser::Parser;
 use euclid::{Scale, Size2D};
 use servo_arc::Arc;
 use static_prefs::set_pref;
-use style_traits::CssString;
+use style_traits::{CssString, ParsingMode};
 use url::Url;
 
 /// Every glyph of this font is as wide as the font size, like in Ahem.
@@ -84,6 +86,20 @@ fn device() -> Device {
 
 fn url_data() -> UrlExtraData {
     Url::parse("about:blank").unwrap().into()
+}
+
+fn parser_context(url_data: &UrlExtraData) -> ParserContext<'_> {
+    ParserContext::new(
+        Origin::Author,
+        url_data,
+        Some(CssRuleType::Style),
+        ParsingMode::DEFAULT,
+        QuirksMode::NoQuirks,
+        /* namespaces = */ Default::default(),
+        /* error_reporter = */ None,
+        /* use_counters = */ None,
+        /* attr_tainted_regions = */ Default::default(),
+    )
 }
 
 fn parse_declarations(css: &str) -> PropertyDeclarationBlock {
@@ -176,7 +192,7 @@ fn container_units() {
         for (unit, expected) in [("cqw", 80.), ("cqh", 60.), ("cqmin", 60.), ("cqmax", 80.)] {
             let length = SpecifiedLength::new(
                 NoCalcLength::parse_dimension_with_flags(
-                    style_traits::ParsingMode::DEFAULT,
+                    ParsingMode::DEFAULT,
                     /* in_page_rule = */ false,
                     10.,
                     unit,
@@ -388,4 +404,34 @@ fn font_size_adjust_from_font() {
             FontSizeAdjust::None
         );
     });
+}
+
+#[test]
+fn display_keywords() {
+    use crate::values::specified::Display;
+    use crate::values::specified::box_::{DisplayInside, DisplayOutside};
+
+    set_pref!("layout.css.display-layout-function.enabled", true);
+    set_pref!("layout.css.display-run-in.enabled", true);
+    for (value, expected) in [
+        ("run-in", "run-in"),
+        ("run-in flow", "run-in"),
+        ("flow-root run-in", "run-in flow-root"),
+        ("run-in flex", "run-in flex"),
+        ("list-item run-in", "run-in list-item"),
+        ("run-in inline", ""),
+        ("layout(masonry)", "block"),
+        ("layout()", ""),
+        ("layout(masonry) flex", ""),
+        ("layout(inherit)", ""),
+    ] {
+        assert_eq!(specified("display", value), expected, "{value}");
+    }
+
+    let url_data = url_data();
+    let context = parser_context(&url_data);
+    let run_in = Display::parse(&context, &mut Parser::new("run-in flex")).unwrap();
+    assert_eq!(run_in.outside(), DisplayOutside::RunIn);
+    assert_eq!(run_in.inside(), DisplayInside::Flex);
+    assert_eq!(run_in.equivalent_block_display(false), Display::Flex);
 }

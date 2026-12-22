@@ -134,6 +134,16 @@ fn is_display_math_enabled() -> bool {
 }
 
 #[inline]
+fn is_display_layout_function_enabled() -> bool {
+    crate::pref!("layout.css.display-layout-function.enabled", gecko = false)
+}
+
+#[inline]
+fn is_display_run_in_enabled() -> bool {
+    crate::pref!("layout.css.display-run-in.enabled", gecko = false)
+}
+
+#[inline]
 fn is_display_ruby_enabled() -> bool {
     crate::pref!("layout.css.display-ruby.enabled", gecko = true)
 }
@@ -156,6 +166,7 @@ pub enum DisplayOutside {
     TableCaption,
     InternalTable,
     InternalRuby,
+    RunIn,
 }
 
 #[allow(missing_docs)]
@@ -441,7 +452,7 @@ impl Display {
         }
 
         match self.outside() {
-            DisplayOutside::Inline => {
+            DisplayOutside::Inline | DisplayOutside::RunIn => {
                 let inside = match self.inside() {
                     // `inline-block` blockifies to `block` rather than
                     // `flow-root`, for legacy reasons.
@@ -544,6 +555,7 @@ impl DisplayKeyword {
             /// https://drafts.csswg.org/css-display/#typedef-display-outside
             "block" => Outside(DisplayOutside::Block),
             "inline" => Outside(DisplayOutside::Inline),
+            "run-in" if is_display_run_in_enabled() => Outside(DisplayOutside::RunIn),
 
             "list-item" => ListItem,
 
@@ -582,6 +594,14 @@ impl ToCss for Display {
                 (DisplayOutside::Inline, DisplayInside::Table) => dest.write_str("inline-table"),
                 (DisplayOutside::Block, DisplayInside::Math) => dest.write_str("block math"),
                 (DisplayOutside::Block, DisplayInside::Ruby) => dest.write_str("block ruby"),
+                (DisplayOutside::RunIn, inside) if !self.is_list_item() => {
+                    outside.to_css(dest)?;
+                    if inside != DisplayInside::Flow {
+                        dest.write_char(' ')?;
+                        inside.to_css(dest)?;
+                    }
+                    Ok(())
+                },
                 (_, inside) => {
                     if self.is_list_item() {
                         if outside != DisplayOutside::Block {
@@ -617,6 +637,10 @@ impl ToTyped for Display {
             return Err(());
         }
 
+        if outside == DisplayOutside::RunIn && inside != DisplayInside::Flow {
+            return Err(());
+        }
+
         if self.is_list_item()
             && (outside != DisplayOutside::Block || inside != DisplayInside::Flow)
         {
@@ -633,6 +657,17 @@ impl ToTyped for Display {
 
 impl Parse for Display {
     fn parse(_: &ParserContext, input: &mut Parser) -> Result<Display, ParseError> {
+        // https://drafts.css-houdini.org/css-layout-api/#layout-value
+        // The box is block-level. We don't keep the name of the layout.
+        if is_display_layout_function_enabled()
+            && input
+                .try_parse(|input| input.expect_function_matching("layout"))
+                .is_ok()
+        {
+            input.parse_nested_block(|input| CustomIdent::parse(input, &[]))?;
+            return Ok(Display::Block);
+        }
+
         let mut got_list_item = false;
         let mut inside = None;
         let mut outside = None;
@@ -714,6 +749,9 @@ impl SpecifiedValueInfo for Display {
         ]);
         if is_display_math_enabled() {
             f(&["math", "block math"]);
+        }
+        if is_display_run_in_enabled() {
+            f(&["run-in"]);
         }
     }
 }

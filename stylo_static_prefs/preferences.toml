@@ -27,8 +27,10 @@
 "layout.css.dir-pseudo-class.enabled" = false
 "layout.css.display-animations.enabled" = false
 "layout.css.display-grid-lanes.enabled" = false
+"layout.css.display-layout-function.enabled" = false
 "layout.css.display-math.enabled" = false
 "layout.css.display-ruby.enabled" = false
+"layout.css.display-run-in.enabled" = false
 "layout.css.display-webkit-box.enabled" = false
 "layout.css.ellipse-corners.enabled" = false
 "layout.css.extended-generic-font-families.enabled" = false
