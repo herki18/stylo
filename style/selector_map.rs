@@ -6,7 +6,9 @@
 //! name, ids and hash.
 
 use crate::AllocErr;
-use crate::applicable_declarations::{ApplicableDeclarationList, ScopeProximity};
+use crate::applicable_declarations::{
+    ApplicableDeclarationBlock, ApplicableDeclarationList, ScopeProximity,
+};
 use crate::context::QuirksMode;
 use crate::derives::*;
 use crate::dom::TElement;
@@ -19,7 +21,7 @@ use hashbrown::hash_map;
 use hashbrown::{HashMap, HashSet};
 use precomputed_hash::PrecomputedHash;
 use selectors::matching::MatchingContext;
-use selectors::parser::{Combinator, Component, SelectorIter};
+use selectors::parser::{Combinator, Component, Selector, SelectorIter};
 use smallvec::SmallVec;
 use std::borrow::Borrow;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
@@ -217,6 +219,25 @@ impl<T> SelectorMap<T> {
     }
 }
 
+/// Something that collects the rules that match an element.
+pub trait MatchedRules<'a> {
+    /// Adds a rule, given its declarations.
+    fn push_rule(&mut self, rule: &'a Rule, declarations: ApplicableDeclarationBlock<'a>);
+}
+
+impl<'a> MatchedRules<'a> for ApplicableDeclarationList<'a> {
+    #[inline]
+    fn push_rule(&mut self, _: &'a Rule, declarations: ApplicableDeclarationBlock<'a>) {
+        self.push(declarations);
+    }
+}
+
+impl<'a> MatchedRules<'a> for Vec<(ApplicableDeclarationBlock<'a>, &'a Selector<SelectorImpl>)> {
+    fn push_rule(&mut self, rule: &'a Rule, declarations: ApplicableDeclarationBlock<'a>) {
+        self.push((declarations, &rule.selector));
+    }
+}
+
 impl SelectorMap<Rule> {
     /// Append to `rule_list` all Rules in `self` that match element.
     ///
@@ -226,7 +247,7 @@ impl SelectorMap<Rule> {
         &'a self,
         element: E,
         rule_hash_target: E,
-        matching_rules_list: &mut ApplicableDeclarationList<'a>,
+        matching_rules_list: &mut impl MatchedRules<'a>,
         matching_context: &mut MatchingContext<E::Impl>,
         cascade_level: CascadeLevel,
         cascade_data: &'a CascadeData,
@@ -348,7 +369,7 @@ impl SelectorMap<Rule> {
     pub(crate) fn get_matching_rules<'a, E>(
         element: E,
         rules: &'a [Rule],
-        matching_rules: &mut ApplicableDeclarationList<'a>,
+        matching_rules: &mut impl MatchedRules<'a>,
         matching_context: &mut MatchingContext<E::Impl>,
         cascade_level: CascadeLevel,
         cascade_data: &'a CascadeData,
@@ -381,11 +402,10 @@ impl SelectorMap<Rule> {
             {
                 continue;
             }
-            matching_rules.push(rule.to_applicable_declaration_block(
-                cascade_level,
-                cascade_data,
-                scope_proximity,
-            ));
+            matching_rules.push_rule(
+                rule,
+                rule.to_applicable_declaration_block(cascade_level, cascade_data, scope_proximity),
+            );
         }
     }
 }

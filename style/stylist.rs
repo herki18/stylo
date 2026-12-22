@@ -42,7 +42,7 @@ use crate::properties_and_values::rule::{
 };
 use crate::properties_and_values::syntax::Descriptor;
 use crate::rule_cache::{RuleCache, RuleCacheConditions};
-use crate::rule_collector::RuleCollector;
+use crate::rule_collector::{RuleCollector, containing_shadow_ignoring_svg_use};
 use crate::rule_tree::{
     CascadeLevel, CascadeOrigin, RuleCascadeFlags, RuleTree, StrongRuleNode, StyleSource,
     StyleSourceBorrow,
@@ -1781,6 +1781,54 @@ impl Stylist {
             context,
         )
         .collect_all();
+    }
+
+    /// Returns the declarations and the selectors of the rules in the document that match
+    /// `element`, in cascade order.
+    ///
+    /// This is for developer tools, since the regular cascade doesn't keep track of the selectors.
+    /// It doesn't include ::slotted(), ::part() nor the rules of shadow trees.
+    pub fn matched_rules_with_selectors_for_introspection<'a, E>(
+        &'a self,
+        element: E,
+        context: &mut MatchingContext<E::Impl>,
+    ) -> Vec<(ApplicableDeclarationBlock<'a>, &'a Selector<SelectorImpl>)>
+    where
+        E: TElement,
+    {
+        let rule_hash_target = element.ultimate_originating_element();
+        let mut rules = Vec::new();
+        for (origin, cascade_level) in [
+            (Origin::UserAgent, CascadeLevel::new(CascadeOrigin::UA)),
+            (Origin::User, CascadeLevel::new(CascadeOrigin::User)),
+            (Origin::Author, CascadeLevel::same_tree_author_normal()),
+        ] {
+            if origin != Origin::UserAgent && !rule_hash_target.matches_user_and_content_rules() {
+                continue;
+            }
+            // The author rules of the document don't apply in shadow trees.
+            if origin == Origin::Author
+                && containing_shadow_ignoring_svg_use(rule_hash_target).is_some()
+            {
+                continue;
+            }
+            let cascade_data = self.cascade_data.borrow_for_origin(origin);
+            let Some(map) = cascade_data.normal_rules(&[]) else {
+                continue;
+            };
+            let start = rules.len();
+            map.get_all_matching_rules(
+                element,
+                rule_hash_target,
+                &mut rules,
+                context,
+                cascade_level,
+                cascade_data,
+                self,
+            );
+            rules[start..].sort_by_key(|(declarations, _)| declarations.sort_key());
+        }
+        rules
     }
 
     /// Given an id, returns whether there might be any rules for that id in any
