@@ -309,16 +309,28 @@ impl ValidationData {
     }
 }
 
+/// An element in the style sharing cache.
+///
+/// The alignment gives this the same size for all types of up to 64 bits, which the transmute in
+/// `StyleSharingCache` relies on. Otherwise, an embedder that identifies nodes with 64-bit integers
+/// instead of pointers couldn't use the cache on 32-bit platforms like wasm32.
+#[derive(Clone, Copy, Debug, derive_more::Deref)]
+#[repr(align(8))]
+struct CachedElement<E>(E);
+
 /// Information regarding a style sharing candidate, that is, an entry in the
 /// style sharing cache.
 ///
 /// Note that this information is stored in TLS and cleared after the traversal,
 /// and once here, the style information of the element is immutable, so it's
 /// safe to access.
+///
+/// This is repr(C) so that the offsets of the fields don't depend on E, see CachedElement.
 #[derive(Debug)]
+#[repr(C)]
 pub struct StyleSharingCandidate<E> {
     /// The element.
-    element: E,
+    element: CachedElement<E>,
     validation_data: ValidationData,
     considered_nontrivial_scoped_style: bool,
 }
@@ -334,22 +346,22 @@ impl<E: TElement> Deref for StyleSharingCandidate<E> {
 impl<E: TElement> StyleSharingCandidate<E> {
     /// Get the classlist of this candidate.
     fn class_list(&mut self) -> &[AtomIdent] {
-        self.validation_data.class_list(self.element)
+        self.validation_data.class_list(*self.element)
     }
 
     /// Get the part list of this candidate.
     fn part_list(&mut self) -> &[AtomIdent] {
-        self.validation_data.part_list(self.element)
+        self.validation_data.part_list(*self.element)
     }
 
     /// Get the pres hints of this candidate.
     fn pres_hints(&mut self) -> &[StyleSource] {
-        self.validation_data.pres_hints(self.element)
+        self.validation_data.pres_hints(*self.element)
     }
 
     /// Get the parent style identity.
     fn parent_style_identity(&mut self) -> OpaqueComputedValues {
-        self.validation_data.parent_style_identity(self.element)
+        self.validation_data.parent_style_identity(*self.element)
     }
 
     /// Compute the bit vector of revalidation selector match results
@@ -361,7 +373,7 @@ impl<E: TElement> StyleSharingCandidate<E> {
         selector_caches: &mut SelectorCaches,
     ) -> &RevalidationResult {
         self.validation_data.revalidation_match_results(
-            self.element,
+            *self.element,
             stylist,
             bloom,
             selector_caches,
@@ -377,13 +389,13 @@ impl<E: TElement> StyleSharingCandidate<E> {
         stylist: &Stylist,
         selector_caches: &mut SelectorCaches,
     ) -> ScopeRevalidationResult {
-        stylist.revalidate_scopes(&self.element, selector_caches, NeedsSelectorFlags::No)
+        stylist.revalidate_scopes(&*self.element, selector_caches, NeedsSelectorFlags::No)
     }
 }
 
 impl<E: TElement> PartialEq<StyleSharingCandidate<E>> for StyleSharingCandidate<E> {
     fn eq(&self, other: &Self) -> bool {
-        self.element == other.element
+        *self.element == *other.element
     }
 }
 
@@ -529,7 +541,7 @@ impl<E: TElement> SharingCache<E> {
             None => ValidationData::default(),
         };
         self.entries.insert(StyleSharingCandidate {
-            element,
+            element: CachedElement(element),
             validation_data,
             considered_nontrivial_scoped_style,
         });
@@ -544,7 +556,7 @@ impl<E: TElement> SharingCache<E> {
 ///
 /// Given that the cache stores entries of type TElement, we transmute to usize
 /// before storing in TLS. This is safe as long as we make sure to empty the cache
-/// before we let it go.
+/// before we let it go, and TElement isn't larger than 64 bits (see CachedElement).
 ///
 /// [1] https://github.com/rust-lang/rust/issues/42763
 /// [2] https://github.com/rust-lang/rust/issues/13707
@@ -600,6 +612,14 @@ impl<E: TElement> StyleSharingCache<E> {
     /// See https://github.com/servo/servo/pull/18420#issuecomment-328769322
     #[inline(never)]
     pub fn new() -> Self {
+        const {
+            assert!(
+                mem::size_of::<CachedElement<E>>() == mem::size_of::<CachedElement<usize>>()
+                    && mem::align_of::<CachedElement<E>>()
+                        == mem::align_of::<CachedElement<usize>>(),
+                "TElement can't be larger than 64 bits"
+            );
+        }
         assert_eq!(
             mem::size_of::<SharingCache<E>>(),
             mem::size_of::<TypelessSharingCache>()
@@ -851,7 +871,7 @@ impl<E: TElement> StyleSharingCache<E> {
         }
 
         // It's possible that there are no styles for either id.
-        if checks::may_match_different_id_rules(shared, target.element, candidate.element) {
+        if checks::may_match_different_id_rules(shared, target.element, *candidate.element) {
             trace!("Miss: ID Attr");
             return None;
         }
@@ -931,7 +951,7 @@ impl<E: TElement> StyleSharingCache<E> {
         }
 
         cache.entries.lookup(|candidate| {
-            debug_assert_ne!(candidate.element, target);
+            debug_assert_ne!(*candidate.element, target);
             if !candidate.parent_style_identity().eq(inherited) {
                 return None;
             }
