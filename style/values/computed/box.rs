@@ -26,6 +26,8 @@ pub use crate::values::specified::box_::{
     ScrollSnapStrictness, ScrollSnapType, ScrollbarGutter, TextOrientation, TopLayer, TouchAction,
     Visibility, WillChange, WritingModeProperty,
 };
+#[cfg(feature = "servo")]
+pub use crate::values::specified::box_::{Overlay, ScrollMarkerGroup};
 
 /// A computed value for the `baseline-shift` property.
 pub type BaselineShift = GenericBaselineShift<LengthPercentage>;

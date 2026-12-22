@@ -268,6 +268,22 @@ impl Parse for ClipPath {
     }
 }
 
+impl ClipPath {
+    /// Parses the value of `object-view-box`: none | <basic-shape-rect>
+    #[cfg(feature = "servo")]
+    pub fn parse_object_view_box(
+        context: &ParserContext,
+        input: &mut Parser,
+    ) -> Result<Self, ParseError> {
+        if input.try_parse(|i| i.expect_ident_matching("none")).is_ok() {
+            return Ok(Self::None);
+        }
+        let flags = AllowedBasicShapes::INSET | AllowedBasicShapes::XYWH | AllowedBasicShapes::RECT;
+        let shape = BasicShape::parse(context, input, flags, ShapeType::Filled)?;
+        Ok(Self::Shape(Box::new(shape), Default::default()))
+    }
+}
+
 impl Parse for ShapeOutside {
     #[inline]
     fn parse(context: &ParserContext, input: &mut Parser) -> Result<Self, ParseError> {

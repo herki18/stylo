@@ -2695,3 +2695,62 @@ pub enum DirectionProperty {
     Ltr,
     Rtl,
 }
+
+/// https://drafts.csswg.org/css-position-4/#overlay
+///
+/// This doesn't put the element in the top layer, that's up to the embedder.
+#[allow(missing_docs)]
+#[cfg(feature = "servo")]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Deserialize,
+    Eq,
+    FromPrimitive,
+    Hash,
+    MallocSizeOf,
+    Parse,
+    PartialEq,
+    Serialize,
+    SpecifiedValueInfo,
+    ToComputedValue,
+    ToCss,
+    ToResolvedValue,
+    ToShmem,
+    ToTyped,
+)]
+#[repr(u8)]
+pub enum Overlay {
+    None,
+    Auto,
+}
+
+/// https://drafts.csswg.org/css-overflow-5/#scroll-marker-group-property
+#[allow(missing_docs)]
+#[cfg(feature = "servo")]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Deserialize,
+    Eq,
+    FromPrimitive,
+    Hash,
+    MallocSizeOf,
+    Parse,
+    PartialEq,
+    Serialize,
+    SpecifiedValueInfo,
+    ToComputedValue,
+    ToCss,
+    ToResolvedValue,
+    ToShmem,
+    ToTyped,
+)]
+#[repr(u8)]
+pub enum ScrollMarkerGroup {
+    None,
+    Before,
+    After,
+}

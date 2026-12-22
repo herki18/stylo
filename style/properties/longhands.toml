@@ -532,6 +532,17 @@ allow_quirks = true
 spec = "https://drafts.fxtf.org/css-masking/#clip-property"
 affects = "overflow"
 
+[object-view-box]
+type = "basic_shape::ClipPath"
+initial = "generics::basic_shape::ClipPath::None"
+struct = "svg"
+engine = "servo"
+servo_pref = "layout.css.object-view-box.enabled"
+parse_method = "parse_object_view_box"
+animation_type = "discrete"
+spec = "https://drafts.csswg.org/css-images-5/#propdef-object-view-box"
+affects = "paint"
+
 [clip-path]
 type = "basic_shape::ClipPath"
 initial = "generics::basic_shape::ClipPath::None"
@@ -2055,6 +2066,26 @@ initial = "computed::TextIndent::zero()"
 struct = "inherited_text"
 spec = "https://drafts.csswg.org/css-text/#propdef-text-indent"
 servo_restyle_damage = "rebuild_box"
+affects = "layout"
+
+[hanging-punctuation]
+type = "text::HangingPunctuation"
+initial = "computed::text::HangingPunctuation::None"
+struct = "inherited_text"
+engine = "servo"
+servo_pref = "layout.css.hanging-punctuation.enabled"
+animation_type = "discrete"
+spec = "https://drafts.csswg.org/css-text/#propdef-hanging-punctuation"
+affects = "layout"
+
+[text-spacing-trim]
+type = "text::TextSpacingTrim"
+initial = "computed::text::TextSpacingTrim::Normal"
+struct = "inherited_text"
+engine = "servo"
+servo_pref = "layout.css.text-spacing-trim.enabled"
+animation_type = "discrete"
+spec = "https://drafts.csswg.org/css-text-4/#text-spacing-trim-property"
 affects = "layout"
 
 [text-justify]
@@ -3752,6 +3783,26 @@ animation_type = "discrete"
 affects = ""
 type = "ScrollBehavior"
 initial = "computed::ScrollBehavior::Auto"
+
+[scroll-marker-group]
+type = "box_::ScrollMarkerGroup"
+initial = "computed::box_::ScrollMarkerGroup::None"
+struct = "box"
+engine = "servo"
+servo_pref = "layout.css.scroll-markers.enabled"
+animation_type = "discrete"
+spec = "https://drafts.csswg.org/css-overflow-5/#scroll-marker-group-property"
+affects = "layout"
+
+[overlay]
+type = "box_::Overlay"
+initial = "computed::box_::Overlay::None"
+struct = "ui"
+engine = "servo"
+servo_pref = "layout.css.overlay.enabled"
+animation_type = "discrete"
+spec = "https://drafts.csswg.org/css-position-4/#overlay"
+affects = ""
 
 [isolation]
 struct = "box"

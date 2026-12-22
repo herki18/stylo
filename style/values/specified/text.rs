@@ -1910,3 +1910,66 @@ pub enum WhiteSpaceCollapse {
     #[cfg_attr(feature = "gecko", parse(aliases = "-moz-pre-space"))]
     PreserveSpaces,
 }
+
+/// https://drafts.csswg.org/css-text/#propdef-hanging-punctuation
+///
+/// TODO: Support `first`, `force-end` and `allow-end`.
+#[allow(missing_docs)]
+#[cfg(feature = "servo")]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Deserialize,
+    Eq,
+    FromPrimitive,
+    Hash,
+    MallocSizeOf,
+    Parse,
+    PartialEq,
+    Serialize,
+    SpecifiedValueInfo,
+    ToComputedValue,
+    ToCss,
+    ToResolvedValue,
+    ToShmem,
+    ToTyped,
+)]
+#[repr(u8)]
+pub enum HangingPunctuation {
+    None,
+    Last,
+}
+
+/// https://drafts.csswg.org/css-text-4/#text-spacing-trim-property
+#[allow(missing_docs)]
+#[cfg(feature = "servo")]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Deserialize,
+    Eq,
+    FromPrimitive,
+    Hash,
+    MallocSizeOf,
+    Parse,
+    PartialEq,
+    Serialize,
+    SpecifiedValueInfo,
+    ToComputedValue,
+    ToCss,
+    ToResolvedValue,
+    ToShmem,
+    ToTyped,
+)]
+#[repr(u8)]
+pub enum TextSpacingTrim {
+    Normal,
+    Auto,
+    SpaceAll,
+    TrimBoth,
+    TrimAll,
+    TrimStart,
+    SpaceFirst,
+}

@@ -459,3 +459,31 @@ fn pref_gated_properties() {
         assert_eq!(specified(property, value), value, "{property}");
     }
 }
+
+#[test]
+fn servo_only_properties() {
+    set_pref!("layout.css.hanging-punctuation.enabled", true);
+    set_pref!("layout.css.object-view-box.enabled", true);
+    set_pref!("layout.css.overlay.enabled", true);
+    set_pref!("layout.css.scroll-markers.enabled", true);
+    set_pref!("layout.css.text-spacing-trim.enabled", true);
+    for (property, value, expected) in [
+        ("hanging-punctuation", "last", "last"),
+        ("hanging-punctuation", "first", ""),
+        ("object-view-box", "none", "none"),
+        ("object-view-box", "inset(10px 20%)", "inset(10px 20%)"),
+        (
+            "object-view-box",
+            "xywh(0px 1px 2px 3px)",
+            "xywh(0px 1px 2px 3px)",
+        ),
+        ("object-view-box", "circle()", ""),
+        ("object-view-box", "border-box", ""),
+        ("overlay", "auto", "auto"),
+        ("scroll-marker-group", "after", "after"),
+        ("text-spacing-trim", "trim-both", "trim-both"),
+        ("text-spacing-trim", "space-first", "space-first"),
+    ] {
+        assert_eq!(specified(property, value), expected, "{property}: {value}");
+    }
+}
