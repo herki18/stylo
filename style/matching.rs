@@ -550,6 +550,12 @@ trait PrivateMatchMethods: TElement {
             new_resolved_styles,
             PseudoElement::After,
         );
+        self.process_animations_for_pseudo(
+            context,
+            old_styles,
+            new_resolved_styles,
+            PseudoElement::PickerSelect,
+        );
     }
 
     #[cfg(feature = "servo")]
@@ -889,34 +895,22 @@ impl<E: TElement> PrivateMatchMethods for E {}
 
 /// The public API that elements expose for selector matching.
 pub trait MatchMethods: TElement {
-    /// Returns the closest parent element that doesn't have a display: contents
-    /// style (and thus generates a box).
+    /// Returns the style of the closest ancestor (or of the pseudo-element of it that contains this
+    /// element) that isn't display: contents, and thus generates a box.
     ///
     /// This is needed to correctly handle blockification of flex and grid
     /// items.
     ///
-    /// Returns itself if the element has no parent. In practice this doesn't
-    /// happen because the root element is blockified per spec, but it could
-    /// happen if we decide to not blockify for roots of disconnected subtrees,
-    /// which is a kind of dubious behavior.
-    fn layout_parent(&self) -> Self {
-        let mut current = *self;
+    /// Returns `None` if there's no such ancestor, or if one on the way isn't styled.
+    fn layout_parent_style(&self) -> Option<Arc<ComputedValues>> {
+        let mut child = *self;
         loop {
-            current = match current.traversal_parent() {
-                Some(el) => el,
-                None => return current,
-            };
-
-            let is_display_contents = current
-                .borrow_data()
-                .unwrap()
-                .styles
-                .primary()
-                .is_display_contents();
-
-            if !is_display_contents {
-                return current;
+            let parent = child.traversal_parent()?;
+            let data = parent.borrow_data().filter(|data| data.has_styles())?;
+            if let Some(style) = data.styles.layout_parent_style_for(child) {
+                return Some(style.clone());
             }
+            child = parent;
         }
     }
 
@@ -1126,13 +1120,19 @@ pub trait MatchMethods: TElement {
         for (i, (old, new)) in pseudo_styles.enumerate() {
             match (old, new) {
                 (Some(old), Some(new)) => {
-                    self.accumulate_damage_for(
+                    let pseudo = PseudoElement::from_eager_index(i);
+                    let _hint = self.accumulate_damage_for(
                         context.shared,
                         &mut data.damage,
                         old,
                         new,
-                        Some(&PseudoElement::from_eager_index(i)),
+                        Some(&pseudo),
                     );
+                    // Children can inherit from it, see ElementStyles::inherited_style_for.
+                    #[cfg(feature = "servo")]
+                    if pseudo == PseudoElement::PickerSelect {
+                        child_restyle_hint |= _hint;
+                    }
                 },
                 (&None, &None) => {},
                 _ => {
@@ -1141,12 +1141,19 @@ pub trait MatchMethods: TElement {
                     // actually having a useful pseudo-element.  Check for that
                     // case.
                     let pseudo = PseudoElement::from_eager_index(i);
+                    #[cfg(feature = "servo")]
+                    if pseudo == PseudoElement::PickerSelect {
+                        child_restyle_hint |= RestyleHint::RECASCADE_SELF;
+                    }
                     let new_pseudo_should_exist =
                         new.as_ref().is_some_and(|s| pseudo.should_exist(s));
                     let old_pseudo_should_exist =
                         old.as_ref().is_some_and(|s| pseudo.should_exist(s));
                     if new_pseudo_should_exist != old_pseudo_should_exist {
                         data.damage |= RestyleDamage::reconstruct();
+                        // Don't return early on Servo, since the hint above is still needed if
+                        // ::picker(select) changed too.
+                        #[cfg(feature = "gecko")]
                         return child_restyle_hint;
                     }
                 },

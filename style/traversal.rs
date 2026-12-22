@@ -238,7 +238,7 @@ where
 {
     debug_assert!(
         rule_inclusion == RuleInclusion::DefaultOnly
-            || pseudo.is_some_and(|p| p.is_before_or_after())
+            || pseudo.is_some_and(|p| p.is_eager())
             || element.borrow_data().is_none_or(|d| !d.has_styles()),
         "Why are we here?"
     );
@@ -253,22 +253,28 @@ where
     context.thread_local.bloom_filter.clear();
 
     let mut style = None;
+    let mut layout_parent_style = None;
+    let mut child = element;
     let mut ancestor = element.traversal_parent();
     while let Some(current) = ancestor {
         if rule_inclusion == RuleInclusion::All
             && let Some(data) = current.borrow_data()
-            && let Some(ancestor_style) = data.styles.get_primary()
+            && data.has_styles()
         {
-            style = Some(ancestor_style.clone());
+            style = Some(data.styles.inherited_style_for(child).clone());
+            layout_parent_style = data.styles.layout_parent_style_for(child).cloned();
             break;
         }
+        // The cache only has primary styles.
         if let Some(ref mut cache) = undisplayed_style_cache
+            && child.inheritance_parent_pseudo().is_none()
             && let Some(s) = cache.get(&current.opaque())
         {
             style = Some(s.clone());
             break;
         }
         ancestors_requiring_style_resolution.push(current);
+        child = current;
         ancestor = current.traversal_parent();
     }
 
@@ -277,43 +283,54 @@ where
         context.thread_local.bloom_filter.push(ancestor);
     }
 
-    let mut layout_parent_style = style.clone();
-    while let Some(style) = layout_parent_style.take() {
-        if !style.is_display_contents() {
-            layout_parent_style = Some(style);
-            break;
-        }
-
-        ancestor = ancestor.unwrap().traversal_parent();
-        layout_parent_style =
-            ancestor.and_then(|a| a.borrow_data().map(|data| data.styles.primary().clone()));
+    if layout_parent_style.is_none()
+        && let Some(ref style) = style
+    {
+        layout_parent_style = if style.is_display_contents() {
+            ancestor.unwrap().layout_parent_style()
+        } else {
+            Some(style.clone())
+        };
     }
 
-    for ancestor in ancestors_requiring_style_resolution.iter().rev() {
-        context.thread_local.bloom_filter.assert_complete(*ancestor);
+    while let Some(ancestor) = ancestors_requiring_style_resolution.pop() {
+        context.thread_local.bloom_filter.assert_complete(ancestor);
         context.thread_local.current_dom_depth = context.thread_local.bloom_filter.matching_depth();
 
         // Actually `PseudoElementResolution` doesn't really matter here.
         // (but it does matter below!).
-        let primary_style = StyleResolverForElement::new(
-            *ancestor,
+        let mut resolver = StyleResolverForElement::new(
+            ancestor,
             context,
             rule_inclusion,
             PseudoElementResolution::IfApplicable,
-        )
-        .resolve_primary_style(style.as_deref(), layout_parent_style.as_deref());
+        );
+        let child = ancestors_requiring_style_resolution
+            .last()
+            .copied()
+            .unwrap_or(element);
+        let styles = if child.inheritance_parent_pseudo().is_some() {
+            resolver
+                .resolve_style(style.as_deref(), layout_parent_style.as_deref())
+                .into()
+        } else {
+            let primary_style =
+                resolver.resolve_primary_style(style.as_deref(), layout_parent_style.as_deref());
+            ElementStyles {
+                primary: Some(primary_style.style.0),
+                ..Default::default()
+            }
+        };
 
-        let is_display_contents = primary_style.style().is_display_contents();
-
-        style = Some(primary_style.style.0);
-        if !is_display_contents {
-            layout_parent_style = style.clone();
+        style = Some(styles.inherited_style_for(child).clone());
+        if let Some(style) = styles.layout_parent_style_for(child) {
+            layout_parent_style = Some(style.clone());
         }
 
         if let Some(ref mut cache) = undisplayed_style_cache {
-            cache.insert(ancestor.opaque(), style.clone().unwrap());
+            cache.insert(ancestor.opaque(), styles.primary().clone());
         }
-        context.thread_local.bloom_filter.push(*ancestor);
+        context.thread_local.bloom_filter.push(ancestor);
     }
 
     context.thread_local.bloom_filter.assert_complete(element);

@@ -114,15 +114,17 @@ where
 {
     let parent_el = element.inheritance_parent();
     let parent_data = parent_el.as_ref().and_then(|e| e.borrow_data());
-    let parent_style = parent_data.as_ref().map(|d| d.styles.primary());
+    let parent_style = parent_data
+        .as_ref()
+        .map(|d| d.styles.inherited_style_for(element));
 
-    let mut layout_parent_el = parent_el;
-    let layout_parent_data;
-    let mut layout_parent_style = parent_style;
-    if parent_style.is_some_and(|s| s.is_display_contents()) {
-        layout_parent_el = Some(layout_parent_el.unwrap().layout_parent());
-        layout_parent_data = layout_parent_el.as_ref().unwrap().borrow_data().unwrap();
-        layout_parent_style = Some(layout_parent_data.styles.primary());
+    let ancestor_style;
+    let mut layout_parent_style = parent_data
+        .as_ref()
+        .and_then(|d| d.styles.layout_parent_style_for(element));
+    if parent_style.is_some() && layout_parent_style.is_none() {
+        ancestor_style = parent_el.unwrap().layout_parent_style();
+        layout_parent_style = ancestor_style.as_ref();
     }
 
     f(
@@ -640,18 +642,19 @@ where
         let parent_el = self.element.inheritance_parent();
         let parent_data = parent_el.as_ref().and_then(|e| e.borrow_data());
         let parent_style = parent_data.as_ref().map(|d| {
-            d.before_change_style
-                .as_ref()
-                .unwrap_or_else(|| d.styles.primary())
+            let style = d.styles.inherited_style_for(self.element);
+            match d.before_change_style {
+                // This is the before-change style of the element, not of its pseudo-elements.
+                Some(ref before_change) if Arc::ptr_eq(style, d.styles.primary()) => before_change,
+                _ => style,
+            }
         });
 
-        let layout_parent_el;
-        let layout_parent_data;
+        let ancestor_style;
         let mut layout_parent_style = parent_style;
         if parent_style.is_some_and(|s| s.is_display_contents()) {
-            layout_parent_el = parent_el.unwrap().layout_parent();
-            layout_parent_data = layout_parent_el.borrow_data().unwrap();
-            layout_parent_style = Some(layout_parent_data.styles.primary());
+            ancestor_style = parent_el.unwrap().layout_parent_style();
+            layout_parent_style = ancestor_style.as_ref();
         }
 
         self.cascade_style_and_visited(

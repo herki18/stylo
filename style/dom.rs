@@ -458,6 +458,14 @@ pub trait TElement:
         self.parent_element()
     }
 
+    /// The eager pseudo-element of the inheritance parent that contains this element, if any.
+    ///
+    /// This is for ::picker(select) in Servo, which isn't backed by an element. See
+    /// `ElementStyles::inherited_style_for`.
+    fn inheritance_parent_pseudo(&self) -> Option<PseudoElement> {
+        None
+    }
+
     /// Execute `f` for each anonymous content child (apart from ::before and
     /// ::after) whose originating element is `self`.
     fn each_anonymous_content_child<F>(&self, _f: F)

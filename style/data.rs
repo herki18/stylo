@@ -191,6 +191,28 @@ impl ElementStyles {
         self.primary.as_ref().unwrap()
     }
 
+    /// Returns the style that `child` inherits from, given that these are the styles of its
+    /// inheritance parent.
+    ///
+    /// That's the primary style, unless `child` is in a pseudo-element.
+    pub fn inherited_style_for<E: TElement>(&self, child: E) -> &Arc<ComputedValues> {
+        if !self.pseudos.is_empty()
+            && let Some(pseudo) = child.inheritance_parent_pseudo()
+            && let Some(style) = self.pseudos.get(&pseudo)
+        {
+            return style;
+        }
+        self.primary()
+    }
+
+    /// Returns the layout parent style of `child`, given that these are the styles of its
+    /// inheritance parent, or `None` if that one is display: contents.
+    pub fn layout_parent_style_for<E: TElement>(&self, child: E) -> Option<&Arc<ComputedValues>> {
+        [self.inherited_style_for(child), self.primary()]
+            .into_iter()
+            .find(|style| !style.is_display_contents())
+    }
+
     /// Whether this element `display` value is `none`.
     pub fn is_display_none(&self) -> bool {
         self.primary().get_box().get_display().is_none()

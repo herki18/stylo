@@ -480,16 +480,29 @@ where
 /// This is a bit of a clunky way of achieving this.
 type DeclarationsToApplyUnlessOverriden = SmallVec<[PropertyDeclaration; 2]>;
 
+fn is_select_or_picker(context: &computed::Context) -> bool {
+    use computed::Appearance;
+    matches!(
+        context.builder.get_box().get__moz_default_appearance(),
+        Appearance::Listbox | Appearance::Menulist
+    )
+}
+
 fn is_base_appearance(context: &computed::Context) -> bool {
     use computed::Appearance;
+    // The picker can only have base appearance if its select does too.
+    #[cfg(feature = "servo")]
+    if context.builder.pseudo == Some(&crate::selector_parser::PseudoElement::PickerSelect)
+        && !context
+            .builder
+            .get_parent_flags()
+            .intersects(ComputedValueFlags::IS_IN_APPEARANCE_BASE_SUBTREE)
+    {
+        return false;
+    }
     let box_style = context.builder.get_box();
     match *box_style.get_appearance() {
-        Appearance::BaseSelect => {
-            matches!(
-                box_style.get__moz_default_appearance(),
-                Appearance::Listbox | Appearance::Menulist
-            )
-        },
+        Appearance::BaseSelect => is_select_or_picker(context),
         Appearance::Base => *box_style.get__moz_default_appearance() != Appearance::None,
         _ => false,
     }
@@ -966,6 +979,15 @@ impl<'a> Cascade<'a> {
                     context
                         .included_cascade_flags
                         .insert(RuleCascadeFlags::APPEARANCE_BASE);
+                } else if is_select_or_picker(context) {
+                    // A select or picker with native appearance inside a control with base
+                    // appearance starts a new subtree.
+                    context
+                        .style()
+                        .remove_flags(ComputedValueFlags::IS_IN_APPEARANCE_BASE_SUBTREE);
+                    context
+                        .included_cascade_flags
+                        .remove(RuleCascadeFlags::APPEARANCE_BASE);
                 }
             },
             WritingMode | Direction | TextOrientation => {
