@@ -858,7 +858,6 @@ fn need_to_unconditionally_recascade_for_reset_change(
         }
         // Line break suppression may also be affected if the display
         // type changes from ruby to non-ruby.
-        #[cfg(feature = "gecko")]
         if old_display.is_ruby_type() != new_display.is_ruby_type() {
             return true;
         }

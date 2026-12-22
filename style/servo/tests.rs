@@ -282,6 +282,15 @@ fn counters() {
 }
 
 #[test]
+fn ruby_values() {
+    set_pref!("layout.css.display-ruby.enabled", true);
+    set_pref!("layout.css.ruby.enabled", true);
+    assert_eq!(specified("display", "ruby-text"), "ruby-text");
+    assert_eq!(specified("ruby-position", "under"), "under");
+    assert_eq!(specified("text-justify", "ruby"), "ruby");
+}
+
+#[test]
 fn system_font() {
     set_pref!("layout.css.font-variant-emoji.enabled", true);
     const LONGHANDS: &[&str] = &[

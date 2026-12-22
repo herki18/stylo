@@ -624,7 +624,6 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
             .set_text_align(TextAlign::Start)
     }
 
-    #[cfg(feature = "gecko")]
     fn should_suppress_linebreak<E>(&self, element: Option<E>) -> bool
     where
         E: TElement,
@@ -675,9 +674,8 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
     /// Do ruby-related style adjustments, which include:
     /// * propagate the line break suppression flag,
     /// * inlinify block descendants,
-    /// * suppress border and padding for ruby level containers,
+    /// * suppress margin, border and padding for ruby level containers,
     /// * correct unicode-bidi.
-    #[cfg(feature = "gecko")]
     fn adjust_for_ruby<E>(&mut self, element: Option<E>)
     where
         E: TElement,
@@ -699,11 +697,10 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
                 }
             }
         }
-        // Suppress border and padding for ruby level containers.
-        // This is actually not part of the spec. It is currently unspecified
-        // how border and padding should be handled for ruby level container,
-        // and suppressing them here make it easier for layout to handle.
+        // The margin, border and padding properties don't apply to ruby level containers.
+        // https://drafts.csswg.org/css-ruby-1/#box-style
         if self_display.is_ruby_level_container() {
+            self.style.reset_margin_struct();
             self.style.reset_border_struct();
             self.style.reset_padding_struct();
         }
@@ -1107,7 +1104,6 @@ impl<'a, 'b: 'a> StyleAdjuster<'a, 'b> {
         self.adjust_for_justify_items();
         self.adjust_for_table_text_align();
         self.adjust_for_writing_mode(layout_parent_style);
-        #[cfg(feature = "gecko")]
         self.adjust_for_ruby(element);
         self.adjust_for_mathml_display(element);
         self.adjust_for_appearance(element);

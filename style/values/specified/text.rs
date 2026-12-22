@@ -886,6 +886,15 @@ pub enum TextJustify {
     // and https://github.com/w3c/csswg-drafts/issues/6156 for the alias.
     #[parse(aliases = "distribute")]
     InterCharacter,
+    /// https://drafts.csswg.org/css-ruby-1/#default-stylesheet
+    #[cfg(feature = "servo")]
+    #[parse(condition = "text_justify_ruby_enabled")]
+    Ruby,
+}
+
+#[cfg(feature = "servo")]
+fn text_justify_ruby_enabled(_: &ParserContext) -> bool {
+    crate::pref!("layout.css.ruby.enabled")
 }
 
 /// Values for the `-moz-control-character-visibility` CSS property.
