@@ -556,3 +556,10 @@ fn marker_properties() {
         assert_eq!(applies, expected, "{longhand:?}");
     }
 }
+
+#[test]
+fn invalidation_ignores_descendants_of_unstyled_elements() {
+    use crate::data::ElementData;
+    use crate::invalidation::element::state_and_attributes::should_process_descendants;
+    assert!(!should_process_descendants(&ElementData::default()));
+}
