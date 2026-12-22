@@ -433,9 +433,15 @@ impl Device {
             return supports_dark_mode;
         }
 
-        // If either both or none are supported, then use the preferred color scheme
-        // to determine whether the user wants dark mode.
-        return self.color_scheme() == PrefersColorScheme::Dark;
+        // A page that doesn't say what it supports gets the light color scheme.
+        // https://drafts.csswg.org/css-color-adjust-1/#used-color-scheme
+        if !supports_dark_mode {
+            return false;
+        }
+
+        // If both are supported, then use the preferred color scheme to determine whether the user
+        // wants dark mode.
+        self.color_scheme() == PrefersColorScheme::Dark
     }
 
     pub(crate) fn system_color(

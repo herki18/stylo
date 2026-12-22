@@ -543,6 +543,35 @@ fn color_media_features() {
 }
 
 #[test]
+fn used_color_scheme() {
+    use crate::values::specified::color::ColorSchemeFlags;
+    let mut device = device();
+    for (preference, supported, expected) in [
+        // Without a color-scheme, the preference of the user doesn't matter.
+        (PrefersColorScheme::Dark, ColorSchemeFlags::empty(), false),
+        (PrefersColorScheme::Dark, ColorSchemeFlags::LIGHT, false),
+        (PrefersColorScheme::Light, ColorSchemeFlags::DARK, true),
+        (
+            PrefersColorScheme::Dark,
+            ColorSchemeFlags::LIGHT | ColorSchemeFlags::DARK,
+            true,
+        ),
+        (
+            PrefersColorScheme::Light,
+            ColorSchemeFlags::LIGHT | ColorSchemeFlags::DARK,
+            false,
+        ),
+    ] {
+        device.set_color_scheme(preference);
+        assert_eq!(
+            device.is_dark_color_scheme(supported),
+            expected,
+            "{supported:?}"
+        );
+    }
+}
+
+#[test]
 fn marker_properties() {
     use crate::properties::{LonghandId, PropertyFlags};
     for (longhand, expected) in [
