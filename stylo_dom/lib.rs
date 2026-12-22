@@ -162,6 +162,11 @@ bitflags! {
         const HEADING_LEVEL_BITS = 0b1111u64 << HEADING_LEVEL_OFFSET;
         /// https://w3c.github.io/picture-in-picture/#css-pseudo-class
         const PICTURE_IN_PICTURE = 1u64 << 61;
+        /// https://open-ui.org/components/interest-invokers.explainer/
+        /// Whether the element is an active interest source, for :interest-source.
+        const INTEREST_SOURCE = 1u64 << 62;
+        /// Whether the element is an active interest target, for :interest-target.
+        const INTEREST_TARGET = 1u64 << 63;
 
         /// Some convenience unions.
         const DIR_STATES = Self::LTR.bits() | Self::RTL.bits();

@@ -29,6 +29,7 @@ use selectors::matching::{
     MatchingContext, MatchingForInvalidation, MatchingMode, NeedsSelectorFlags, SelectorCaches,
     VisitedHandlingMode, matches_selector_kleene,
 };
+use selectors::parser::PseudoElement as _;
 use smallvec::SmallVec;
 
 /// The collector implementation.
@@ -106,6 +107,17 @@ where
     E: TElement,
     W: selectors::Element<Impl = E::Impl>,
 {
+    // The state after such a pseudo-element is the one of `element`, but the comparison below
+    // wouldn't match the pseudo-element itself.
+    if dependency.selector_offset == 0
+        && dependency
+            .selector
+            .pseudo_element()
+            .is_some_and(|pseudo| pseudo.state_matches_originating_element())
+    {
+        return true;
+    }
+
     context.for_invalidation_comparison(|context| {
         context.nest_for_scope_condition(scope, |context| {
             let matches_now = matches_selector_kleene(

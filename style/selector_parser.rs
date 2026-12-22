@@ -213,7 +213,7 @@ impl<T> PerPseudoElementMap<T> {
 /// Values for the :dir() pseudo class
 ///
 /// "ltr" and "rtl" values are normalized to lowercase.
-#[derive(Clone, Debug, Eq, MallocSizeOf, PartialEq, ToShmem)]
+#[derive(Clone, Debug, Eq, Hash, MallocSizeOf, PartialEq, ToShmem)]
 pub struct Direction(pub Atom);
 
 /// Horizontal values for the :dir() pseudo class
@@ -269,6 +269,138 @@ impl ToCss for Direction {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use url::Url;
+
+    fn enable_prefs() {
+        static_prefs::set_pref!("dom.select.customizable_select.enabled", true);
+        static_prefs::set_pref!("layout.css.dir-pseudo-class.enabled", true);
+        static_prefs::set_pref!("layout.css.highlight-pseudos.enabled", true);
+        static_prefs::set_pref!("layout.css.inert-pseudo-class.enabled", true);
+        static_prefs::set_pref!("layout.css.interest-pseudo-classes.enabled", true);
+        static_prefs::set_pref!("layout.css.scroll-markers.enabled", true);
+        static_prefs::set_pref!("layout.css.view-transition-pseudos.enabled", true);
+    }
+
+    fn parse(input: &str) -> Result<SelectorList<SelectorImpl>, ParseError> {
+        enable_prefs();
+        let url_data = UrlExtraData::from(Url::parse("about:blank").unwrap());
+        SelectorParser::parse_author_origin_no_namespace(input, &url_data)
+    }
+
+    fn parse_cssom_pseudo(input: &str) -> Result<PseudoElement, ParseError> {
+        enable_prefs();
+        let mut parser = CssParser::new(input);
+        let pseudo = PseudoElement::parse_cssom(&mut parser)?;
+        match parser.next_including_whitespace() {
+            Ok(_) => Err(ParseError::unexpected_token()),
+            Err(_) => Ok(pseudo),
+        }
+    }
+
+    #[test]
+    fn pseudo_element_indices() {
+        for i in 0..EAGER_PSEUDO_COUNT {
+            assert_eq!(PseudoElement::from_eager_index(i).eager_index(), i);
+        }
+        assert_eq!(
+            PseudoElement::Highlight("a".into()).index(),
+            PseudoElement::Highlight("b".into()).index()
+        );
+        assert_ne!(
+            PseudoElement::ViewTransitionOld("a".into()).index(),
+            PseudoElement::ViewTransitionNew("a".into()).index()
+        );
+        assert_eq!(PseudoElement::ServoTableWrapper.index(), PSEUDO_COUNT - 1);
+    }
+
+    #[test]
+    fn highlight_parses_decoded_custom_ident() {
+        let list = parse(r"#target::highlight( n\61me )").unwrap();
+        let pseudos = list.slice()[0].pseudo_elements();
+        assert_eq!(pseudos.len(), 1);
+        assert_eq!(*pseudos[0], PseudoElement::Highlight("name".into()));
+        assert_eq!(
+            cssparser::ToCss::to_css_string(pseudos[0]),
+            "::highlight(name)"
+        );
+        assert!(parse("#target::highlight(default)").is_err());
+    }
+
+    #[test]
+    fn selectors_roundtrip() {
+        for selector in [
+            ":dir(ltr)",
+            ":inert",
+            ":interest-source",
+            ":interest-target",
+            ":target-current",
+            "div::scroll-marker:target-current",
+            "div::scroll-marker-group:hover",
+            "select::picker(select)",
+            "select::picker-icon",
+            "option::checkmark",
+            "::slotted(option)::checkmark",
+        ] {
+            let list = parse(selector).unwrap_or_else(|_| panic!("{selector}"));
+            assert_eq!(cssparser::ToCss::to_css_string(&list), selector);
+        }
+        for selector in [
+            "div::before:target-current",
+            "div::scroll-marker:checked",
+            "select::picker(option)",
+            ":-servo-select-listbox",
+            ":-servo-select-dropdown",
+        ] {
+            assert!(parse(selector).is_err(), "{selector}");
+        }
+    }
+
+    #[test]
+    fn cssom_pseudo_elements() {
+        for (input, expected) in [
+            (":before", "::before"),
+            ("::backdrop", "::backdrop"),
+            ("::file-selector-button", "::file-selector-button"),
+            ("::grammar-error", "::grammar-error"),
+            ("::highlight( n\\61me )", "::highlight(name)"),
+            ("::marker", "::marker"),
+            ("::placeholder", "::placeholder"),
+            ("::spelling-error", "::spelling-error"),
+            ("::view-transition", "::view-transition"),
+            (
+                "::view-transition-image-pair( n\\61me )",
+                "::view-transition-image-pair(name)",
+            ),
+            (
+                "::view-transition-group(name)",
+                "::view-transition-group(name)",
+            ),
+            ("::view-transition-old(name)", "::view-transition-old(name)"),
+            ("::view-transition-new(name)", "::view-transition-new(name)"),
+        ] {
+            let pseudo = parse_cssom_pseudo(input).unwrap_or_else(|_| panic!("{input}"));
+            assert_eq!(cssparser::ToCss::to_css_string(&pseudo), expected);
+        }
+
+        for input in [
+            ":file-selector-button",
+            "file-selector-button",
+            "::file-selector-button ",
+            "::-webkit-file-upload-button",
+            "::-servo-anonymous-box",
+            "::view-transition(*)",
+            "::view-transition-image-pair(*)",
+            "::view-transition-image-pair(inherit)",
+            "::view-transition-image-pair(default)",
+            "::view-transition-image-pair(name.extra)",
+            "::view-transition-image-pair(name extra)",
+            "::view-transition-group()",
+            "::view-transition-old(name) ",
+            "::view-transition-new(name, other)",
+        ] {
+            assert!(parse_cssom_pseudo(input).is_err(), "{input}");
+        }
+    }
 
     #[test]
     fn can_build_and_set_arbitrary_index() {

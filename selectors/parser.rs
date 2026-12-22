@@ -39,6 +39,13 @@ pub trait PseudoElement: Sized + ToCss {
         false
     }
 
+    /// Whether state pseudo-classes to the right of this pseudo-element are matched against its
+    /// originating element when the pseudo-element is stateless
+    /// (`MatchingMode::ForStatelessPseudoElement`). Otherwise they never match.
+    fn state_matches_originating_element(&self) -> bool {
+        false
+    }
+
     /// Whether this pseudo-element is valid after a ::slotted(..) pseudo.
     fn valid_after_slotted(&self) -> bool {
         false
@@ -84,6 +91,12 @@ pub trait NonTSPseudoClass: Sized + ToCss {
     ///
     /// https://drafts.csswg.org/selectors-4/#useraction-pseudos
     fn is_user_action_state(&self) -> bool;
+
+    /// Whether this pseudo-class can follow a pseudo-element that accepts state pseudo-classes and
+    /// isn't element-backed.
+    fn valid_after_pseudo_element(&self) -> bool {
+        self.is_user_action_state()
+    }
 
     fn visit<V>(&self, _visitor: &mut V) -> bool
     where
@@ -2201,7 +2214,7 @@ impl<Impl: SelectorImpl> Component<Impl> {
     /// Whether a given selector (to the right of a pseudo-element) should match for stateless
     /// pseudo-elements. Note that generally nothing matches for those, but since we have :not(),
     /// we still need to traverse nested selector lists.
-    fn matches_for_stateless_pseudo_element(&self) -> bool {
+    pub(crate) fn matches_for_stateless_pseudo_element(&self) -> bool {
         match *self {
             Component::Negation(ref selectors) => !selectors.slice().iter().all(|selector| {
                 selector
@@ -3774,7 +3787,7 @@ where
 
     let pseudo_class = P::parse_non_ts_pseudo_class(parser, name)?;
     if state.intersects(SelectorParsingState::AFTER_NON_ELEMENT_BACKED_PSEUDO)
-        && !pseudo_class.is_user_action_state()
+        && !pseudo_class.valid_after_pseudo_element()
     {
         return Err(ParseError::custom(SelectorParseErrorKind::InvalidState));
     }
@@ -3804,12 +3817,17 @@ pub mod tests {
         After,
         Marker,
         DetailsContent,
+        ScrollMarker,
         Highlight(String),
     }
 
     impl parser::PseudoElement for PseudoElement {
         fn accepts_state_pseudo_classes(&self) -> bool {
             true
+        }
+
+        fn state_matches_originating_element(&self) -> bool {
+            matches!(self, Self::ScrollMarker)
         }
 
         fn valid_after_slotted(&self) -> bool {
@@ -3868,6 +3886,7 @@ pub mod tests {
                 PseudoElement::After => dest.write_str("::after"),
                 PseudoElement::Marker => dest.write_str("::marker"),
                 PseudoElement::DetailsContent => dest.write_str("::details-content"),
+                PseudoElement::ScrollMarker => dest.write_str("::scroll-marker"),
                 PseudoElement::Highlight(ref name) => {
                     dest.write_str("::highlight(")?;
                     serialize_identifier(&name, dest)?;
@@ -4027,6 +4046,7 @@ pub mod tests {
                 "after" => return Ok(PseudoElement::After),
                 "marker" => return Ok(PseudoElement::Marker),
                 "details-content" => return Ok(PseudoElement::DetailsContent),
+                "scroll-marker" => return Ok(PseudoElement::ScrollMarker),
                 _ => {}
             }
             Err(ParseError::custom(

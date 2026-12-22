@@ -23,6 +23,7 @@
 "layout.css.counters.enabled" = false
 "layout.css.cross-fade.enabled" = false
 "layout.css.custom-media.enabled" = false
+"layout.css.dir-pseudo-class.enabled" = false
 "layout.css.display-animations.enabled" = false
 "layout.css.display-grid-lanes.enabled" = false
 "layout.css.display-math.enabled" = false
@@ -43,10 +44,13 @@
 "layout.css.forced-color-adjust.enabled" = false
 "layout.css.grid-template-subgrid-value.enabled" = false
 "layout.css.has-selector.enabled" = false
+"layout.css.highlight-pseudos.enabled" = false
 "layout.css.hyphens.enabled" = false
 "layout.css.ident-function.enabled" = true
+"layout.css.inert-pseudo-class.enabled" = false
 "layout.css.inherit-function.enabled" = false
 "layout.css.initial-letter.enabled" = false
+"layout.css.interest-pseudo-classes.enabled" = false
 "layout.css.light-dark.images.enabled" = false
 "layout.css.line-clamp.enabled" = false
 "layout.css.margin-rules.enabled" = false
@@ -68,6 +72,7 @@
 "layout.css.ruby.enabled" = false
 "layout.css.scroll-behavior.enabled" = false
 "layout.css.scroll-driven-animations.enabled" = false
+"layout.css.scroll-markers.enabled" = false
 "layout.css.scroll-state.enabled" = false
 "layout.css.scrollbar-styling.enabled" = false
 "layout.css.starting-style-at-rules.enabled" = false
@@ -93,6 +98,7 @@
 "layout.css.transform-box.enabled" = false
 "layout.css.transitions-override-ua" = false
 "layout.css.tree-counting-functions.enabled" = false
+"layout.css.view-transition-pseudos.enabled" = false
 "layout.css.view-transitions.enabled" = false
 "layout.css.webkit-fill-available.all-size-properties.enabled" = true
 "layout.css.webkit-fill-available.enabled" = true

@@ -16,24 +16,23 @@ use crate::invalidation::element::element_wrapper::ElementSnapshot;
 use crate::properties::longhands::display::computed_value::T as Display;
 use crate::properties::{ComputedValues, PropertyFlags};
 use crate::selector_parser::AttrValue as SelectorAttrValue;
-use crate::selector_parser::{PseudoElementCascadeType, SelectorParser};
-use crate::values::{AtomIdent, AtomString};
+use crate::selector_parser::{Direction, PseudoElementCascadeType, SelectorParser};
+use crate::stylesheets::{Namespaces, Origin, UrlExtraData};
+use crate::values::{AtomIdent, AtomString, CustomIdent};
 use crate::{Atom, CaseSensitivityExt, LocalName, Namespace, Prefix};
-use cssparser::{Parser as CssParser, ToCss, match_ignore_ascii_case, serialize_identifier};
+use cssparser::{Parser as CssParser, ToCss, Token, match_ignore_ascii_case, serialize_identifier};
 use dom::{DocumentState, ElementState};
 use selectors::attr::{AttrSelectorOperation, CaseSensitivity, NamespaceConstraint};
-use selectors::parser::SelectorParseErrorKind;
+use selectors::parser::{Parser as _, SelectorParseErrorKind, is_css2_pseudo_element};
 use std::fmt;
-use std::mem;
 use std::ops::{Deref, DerefMut};
+use std::sync::LazyLock;
 use style_traits::{ParseError, StyleParseErrorKind};
 
 /// A pseudo-element, both public and private.
 ///
 /// NB: If you add to this list, be sure to update `each_simple_pseudo_element` too.
-#[derive(
-    Clone, Copy, Debug, Deserialize, Eq, Hash, MallocSizeOf, PartialEq, Serialize, ToShmem,
-)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, MallocSizeOf, PartialEq, Serialize, ToShmem)]
 #[allow(missing_docs)]
 #[repr(u8)]
 pub enum PseudoElement {
@@ -45,11 +44,25 @@ pub enum PseudoElement {
     // APPLIES_TO_PLACEHOLDER properties expect!
     FirstLetter,
     FirstLine,
+    /// The `::picker(select)` pseudo-element.
+    PickerSelect,
 
     // Non-eager pseudos.
     Backdrop,
+    Checkmark,
     DetailsContent,
+    GrammarError,
+    Highlight(AtomIdent),
     Marker,
+    PickerIcon,
+    ScrollMarker,
+    ScrollMarkerGroup,
+    SpellingError,
+    ViewTransition,
+    ViewTransitionGroup(AtomIdent),
+    ViewTransitionImagePair(AtomIdent),
+    ViewTransitionNew(AtomIdent),
+    ViewTransitionOld(AtomIdent),
 
     // Implemented pseudos. These pseudo elements are representing the
     // elements within an UA shadow DOM, and matching the elements with
@@ -76,8 +89,10 @@ pub enum PseudoElement {
     ServoTableWrapper,
 }
 
+const LAST_PSEUDO_ELEMENT: &PseudoElement = &PseudoElement::ServoTableWrapper;
+
 /// The count of all pseudo-elements.
-pub const PSEUDO_COUNT: usize = PseudoElement::ServoTableWrapper as usize + 1;
+pub const PSEUDO_COUNT: usize = LAST_PSEUDO_ELEMENT.index() + 1;
 
 impl ToCss for PseudoElement {
     fn to_css<W>(&self, dest: &mut W) -> fmt::Result
@@ -85,15 +100,40 @@ impl ToCss for PseudoElement {
         W: fmt::Write,
     {
         use self::PseudoElement::*;
-        dest.write_str(match *self {
+        let (function, argument) = match *self {
+            Highlight(ref name) => ("::highlight(", name),
+            ViewTransitionGroup(ref name) => ("::view-transition-group(", name),
+            ViewTransitionImagePair(ref name) => ("::view-transition-image-pair(", name),
+            ViewTransitionNew(ref name) => ("::view-transition-new(", name),
+            ViewTransitionOld(ref name) => ("::view-transition-old(", name),
+            _ => return dest.write_str(self.non_functional_name()),
+        };
+        dest.write_str(function)?;
+        argument.to_css(dest)?;
+        dest.write_char(')')
+    }
+}
+
+impl PseudoElement {
+    fn non_functional_name(&self) -> &'static str {
+        use self::PseudoElement::*;
+        match *self {
             After => "::after",
             Before => "::before",
             Selection => "::selection",
             FirstLetter => "::first-letter",
             FirstLine => "::first-line",
+            PickerSelect => "::picker(select)",
             Backdrop => "::backdrop",
+            Checkmark => "::checkmark",
             DetailsContent => "::details-content",
+            GrammarError => "::grammar-error",
             Marker => "::marker",
+            PickerIcon => "::picker-icon",
+            ScrollMarker => "::scroll-marker",
+            ScrollMarkerGroup => "::scroll-marker-group",
+            SpellingError => "::spelling-error",
+            ViewTransition => "::view-transition",
             ColorSwatch => "::color-swatch",
             FileSelectorButton => "::file-selector-button",
             Placeholder => "::placeholder",
@@ -110,45 +150,105 @@ impl ToCss for PseudoElement {
             ServoAnonymousTableRow => "::-servo-anonymous-table-row",
             ServoTableGrid => "::-servo-table-grid",
             ServoTableWrapper => "::-servo-table-wrapper",
-        })
+            Highlight(..)
+            | ViewTransitionGroup(..)
+            | ViewTransitionImagePair(..)
+            | ViewTransitionNew(..)
+            | ViewTransitionOld(..) => unreachable!("Functional pseudo-elements have an argument"),
+        }
     }
 }
 
 impl ::selectors::parser::PseudoElement for PseudoElement {
+    fn accepts_state_pseudo_classes(&self) -> bool {
+        matches!(self, Self::ScrollMarker | Self::ScrollMarkerGroup)
+    }
+
+    fn state_matches_originating_element(&self) -> bool {
+        matches!(self, Self::ScrollMarker | Self::ScrollMarkerGroup)
+    }
+
+    fn valid_after_slotted(&self) -> bool {
+        matches!(self, Self::Checkmark)
+    }
+
     fn parses_as_element_backed(&self) -> bool {
         matches!(self, Self::DetailsContent)
     }
 }
 
 /// The number of eager pseudo-elements. Keep this in sync with cascade_type.
-pub const EAGER_PSEUDO_COUNT: usize = 5;
+pub const EAGER_PSEUDO_COUNT: usize = 6;
 
 impl PseudoElement {
+    /// Parses one pseudo-element as CSSOM APIs that take a pseudo-element string do.
+    ///
+    /// The caller has to reject any token (including whitespace) that is left in the input.
+    ///
+    /// <https://drafts.csswg.org/cssom/#dom-window-getcomputedstyle>
+    pub fn parse_cssom(input: &mut CssParser) -> Result<Self, ParseError> {
+        // The base URL has no effect on which pseudo-elements parse.
+        static URL_DATA: LazyLock<UrlExtraData> =
+            LazyLock::new(|| url::Url::parse("about:blank").unwrap().into());
+        let namespaces = Namespaces::default();
+        let parser = SelectorParser {
+            stylesheet_origin: Origin::Author,
+            namespaces: &namespaces,
+            url_data: &URL_DATA,
+            for_supports_rule: false,
+        };
+
+        input.expect_colon()?;
+        match input.next_including_whitespace()?.clone() {
+            Token::Colon => {},
+            Token::Ident(ref name) if is_css2_pseudo_element(name) => {
+                return parser.parse_pseudo_element(name);
+            },
+            _ => return Err(ParseError::unexpected_token()),
+        }
+        match input.next_including_whitespace()?.clone() {
+            Token::Ident(ref name) => parser.parse_pseudo_element(name),
+            Token::Function(ref name) => input
+                .parse_nested_block(|input| parser.parse_functional_pseudo_element(name, input)),
+            _ => Err(ParseError::unexpected_token()),
+        }
+    }
+
     /// Gets the canonical index of this eagerly-cascaded pseudo-element.
     #[inline]
     pub fn eager_index(&self) -> usize {
         debug_assert!(self.is_eager());
-        self.clone() as usize
+        self.index()
     }
 
     /// An index for this pseudo-element to be indexed in an enumerated array.
+    ///
+    /// Functional pseudo-elements share one index per kind, see `has_argument()`.
     #[inline]
-    pub fn index(&self) -> usize {
-        self.clone() as usize
+    pub const fn index(&self) -> usize {
+        // SAFETY: The enum is `repr(u8)`, so its first byte is the discriminant.
+        let discriminant = unsafe { *(self as *const Self as *const u8) };
+        discriminant as usize
     }
 
     /// An array of `None`, one per pseudo-element.
     pub fn pseudo_none_array<T>() -> [Option<T>; PSEUDO_COUNT] {
-        Default::default()
+        [const { None }; PSEUDO_COUNT]
     }
 
     /// Creates a pseudo-element from an eager index.
     #[inline]
     pub fn from_eager_index(i: usize) -> Self {
-        const _: () = assert!(EAGER_PSEUDO_COUNT <= (u8::MAX as usize));
-        assert!(i < EAGER_PSEUDO_COUNT);
-        let result: PseudoElement = unsafe { mem::transmute(i as u8) };
-        debug_assert!(result.is_eager());
+        const EAGER_PSEUDOS: [PseudoElement; EAGER_PSEUDO_COUNT] = [
+            PseudoElement::After,
+            PseudoElement::Before,
+            PseudoElement::Selection,
+            PseudoElement::FirstLetter,
+            PseudoElement::FirstLine,
+            PseudoElement::PickerSelect,
+        ];
+        let result = EAGER_PSEUDOS[i].clone();
+        debug_assert_eq!(result.eager_index(), i);
         result
     }
 
@@ -251,11 +351,24 @@ impl PseudoElement {
             | PseudoElement::Before
             | PseudoElement::FirstLetter
             | PseudoElement::FirstLine
+            | PseudoElement::PickerSelect
             | PseudoElement::Selection => PseudoElementCascadeType::Eager,
             PseudoElement::Backdrop
+            | PseudoElement::Checkmark
             | PseudoElement::ColorSwatch
             | PseudoElement::FileSelectorButton
+            | PseudoElement::GrammarError
+            | PseudoElement::Highlight(..)
             | PseudoElement::Marker
+            | PseudoElement::PickerIcon
+            | PseudoElement::ScrollMarker
+            | PseudoElement::ScrollMarkerGroup
+            | PseudoElement::SpellingError
+            | PseudoElement::ViewTransition
+            | PseudoElement::ViewTransitionGroup(..)
+            | PseudoElement::ViewTransitionImagePair(..)
+            | PseudoElement::ViewTransitionNew(..)
+            | PseudoElement::ViewTransitionOld(..)
             | PseudoElement::Placeholder
             | PseudoElement::DetailsContent
             | PseudoElement::SliderFill
@@ -295,7 +408,10 @@ impl PseudoElement {
                 PropertyFlags::APPLIES_TO_MARKER
             },
             PseudoElement::Placeholder => PropertyFlags::APPLIES_TO_PLACEHOLDER,
-            PseudoElement::Selection => PropertyFlags::APPLIES_TO_HIGHLIGHT,
+            PseudoElement::GrammarError
+            | PseudoElement::Highlight(..)
+            | PseudoElement::Selection
+            | PseudoElement::SpellingError => PropertyFlags::APPLIES_TO_HIGHLIGHT,
             _ => PropertyFlags::empty(),
         }
     }
@@ -314,15 +430,26 @@ impl PseudoElement {
         true
     }
 
-    /// Whether this pseudo-element is the ::highlight pseudo.
+    /// Whether this pseudo-element is one of the ::highlight, ::grammar-error or ::spelling-error
+    /// pseudos.
     pub fn is_highlight(&self) -> bool {
-        false
+        matches!(
+            self,
+            Self::GrammarError | Self::Highlight(..) | Self::SpellingError
+        )
     }
 
     /// Whether this pseudo-element takes an argument.
     #[inline]
     pub fn has_argument(&self) -> bool {
-        false
+        matches!(
+            self,
+            Self::Highlight(..)
+                | Self::ViewTransitionGroup(..)
+                | Self::ViewTransitionImagePair(..)
+                | Self::ViewTransitionNew(..)
+                | Self::ViewTransitionOld(..)
+        )
     }
 
     /// Whether this pseudo-element is the ::target-text pseudo.
@@ -381,6 +508,8 @@ pub enum NonTSPseudoClass {
     CustomState(CustomState),
     Default,
     Defined,
+    /// The `:dir()` pseudo-class.
+    Dir(Direction),
     Disabled,
     Enabled,
     Focus,
@@ -390,6 +519,11 @@ pub enum NonTSPseudoClass {
     Hover,
     InRange,
     Indeterminate,
+    /// The `:inert` pseudo-class. It has no `ElementState`, unlike `:-moz-inert`: a modal dialog
+    /// changes the inertness of the whole document, so the embedder computes it while matching.
+    Inert,
+    InterestSource,
+    InterestTarget,
     Invalid,
     Lang(Lang),
     Link,
@@ -408,7 +542,12 @@ pub enum NonTSPseudoClass {
     ReadOnly,
     ReadWrite,
     Required,
+    /// A `<select>` that renders as a drop-down box. Only matchable in UA sheets.
+    ServoSelectDropdown,
+    /// A `<select>` that renders as a list box. Only matchable in UA sheets.
+    ServoSelectListbox,
     Target,
+    TargetCurrent,
     UserInvalid,
     UserValid,
     Valid,
@@ -429,6 +568,11 @@ impl ::selectors::parser::NonTSPseudoClass for NonTSPseudoClass {
         )
     }
 
+    #[inline]
+    fn valid_after_pseudo_element(&self) -> bool {
+        self.is_user_action_state() || *self == NonTSPseudoClass::TargetCurrent
+    }
+
     fn visit<V>(&self, _: &mut V) -> bool {
         true
     }
@@ -443,6 +587,11 @@ impl ToCss for NonTSPseudoClass {
         if let Lang(ref lang) = *self {
             dest.write_str(":lang(")?;
             serialize_identifier(lang, dest)?;
+            return dest.write_char(')');
+        }
+        if let Dir(ref dir) = *self {
+            dest.write_str(":dir(")?;
+            style_traits::ToCss::to_css(dir, &mut style_traits::CssWriter::new(dest))?;
             return dest.write_char(')');
         }
 
@@ -467,6 +616,9 @@ impl ToCss for NonTSPseudoClass {
             Self::Hover => ":hover",
             Self::InRange => ":in-range",
             Self::Indeterminate => ":indeterminate",
+            Self::Inert => ":inert",
+            Self::InterestSource => ":interest-source",
+            Self::InterestTarget => ":interest-target",
             Self::Invalid => ":invalid",
             Self::Link => ":link",
             Self::Modal => ":modal",
@@ -484,12 +636,15 @@ impl ToCss for NonTSPseudoClass {
             Self::ReadOnly => ":read-only",
             Self::ReadWrite => ":read-write",
             Self::Required => ":required",
+            Self::ServoSelectDropdown => ":-servo-select-dropdown",
+            Self::ServoSelectListbox => ":-servo-select-listbox",
             Self::Target => ":target",
+            Self::TargetCurrent => ":target-current",
             Self::UserInvalid => ":user-invalid",
             Self::UserValid => ":user-valid",
             Self::Valid => ":valid",
             Self::Visited => ":visited",
-            Self::Lang(_) => unreachable!(),
+            Self::Dir(_) | Self::Lang(_) => unreachable!(),
         })
     }
 }
@@ -505,6 +660,7 @@ impl NonTSPseudoClass {
             Self::Checked => ElementState::CHECKED,
             Self::Default => ElementState::DEFAULT,
             Self::Defined => ElementState::DEFINED,
+            Self::Dir(ref dir) => dir.element_state(),
             Self::Disabled => ElementState::DISABLED,
             Self::Enabled => ElementState::ENABLED,
             Self::Focus => ElementState::FOCUS,
@@ -514,6 +670,8 @@ impl NonTSPseudoClass {
             Self::Hover => ElementState::HOVER,
             Self::InRange => ElementState::INRANGE,
             Self::Indeterminate => ElementState::INDETERMINATE,
+            Self::InterestSource => ElementState::INTEREST_SOURCE,
+            Self::InterestTarget => ElementState::INTEREST_TARGET,
             Self::Invalid => ElementState::INVALID,
             Self::Link => ElementState::UNVISITED,
             Self::Modal => ElementState::MODAL,
@@ -535,9 +693,13 @@ impl NonTSPseudoClass {
             Self::UserValid => ElementState::USER_VALID,
             Self::Valid => ElementState::VALID,
             Self::Visited => ElementState::VISITED,
-            Self::CustomState(_) | Self::Lang(_) | Self::MozTableBorderNonzero => {
-                ElementState::empty()
-            },
+            Self::CustomState(_)
+            | Self::Inert
+            | Self::Lang(_)
+            | Self::MozTableBorderNonzero
+            | Self::ServoSelectDropdown
+            | Self::ServoSelectListbox
+            | Self::TargetCurrent => ElementState::empty(),
         }
     }
 
@@ -638,6 +800,13 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
             "hover" => NonTSPseudoClass::Hover,
             "in-range" => NonTSPseudoClass::InRange,
             "indeterminate" => NonTSPseudoClass::Indeterminate,
+            "inert" if crate::pref!("layout.css.inert-pseudo-class.enabled") => NonTSPseudoClass::Inert,
+            "interest-source" if crate::pref!("layout.css.interest-pseudo-classes.enabled") => {
+                NonTSPseudoClass::InterestSource
+            },
+            "interest-target" if crate::pref!("layout.css.interest-pseudo-classes.enabled") => {
+                NonTSPseudoClass::InterestTarget
+            },
             "invalid" => NonTSPseudoClass::Invalid,
             "link" => NonTSPseudoClass::Link,
             "modal" => NonTSPseudoClass::Modal,
@@ -650,6 +819,9 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
             "read-write" => NonTSPseudoClass::ReadWrite,
             "required" => NonTSPseudoClass::Required,
             "target" => NonTSPseudoClass::Target,
+            "target-current" if crate::pref!("layout.css.scroll-markers.enabled") => {
+                NonTSPseudoClass::TargetCurrent
+            },
             "user-invalid" => NonTSPseudoClass::UserInvalid,
             "user-valid" => NonTSPseudoClass::UserValid,
             "valid" => NonTSPseudoClass::Valid,
@@ -681,6 +853,12 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
                 }
                 NonTSPseudoClass::MozTopmostModal
             },
+            "-servo-select-dropdown" if self.in_user_agent_stylesheet() => {
+                NonTSPseudoClass::ServoSelectDropdown
+            },
+            "-servo-select-listbox" if self.in_user_agent_stylesheet() => {
+                NonTSPseudoClass::ServoSelectListbox
+            },
             _ => return Err(ParseError::custom(SelectorParseErrorKind::UnexpectedIdent)),
         };
 
@@ -696,6 +874,9 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
         let pseudo_class = match_ignore_ascii_case! { &name,
             "lang" if !after_part => {
                 NonTSPseudoClass::Lang(parser.expect_ident_or_string()?.as_ref().into())
+            },
+            "dir" if !after_part && crate::pref!("layout.css.dir-pseudo-class.enabled") => {
+                NonTSPseudoClass::Dir(Direction::parse(parser)?)
             },
             "state" => {
                 let result = AtomIdent::from(parser.expect_ident()?.as_ref());
@@ -721,6 +902,13 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
             "details-content" => DetailsContent,
             "color-swatch" => ColorSwatch,
             "placeholder" => Placeholder,
+            "checkmark" if crate::pref!("dom.select.customizable_select.enabled") => Checkmark,
+            "picker-icon" if crate::pref!("dom.select.customizable_select.enabled") => PickerIcon,
+            "grammar-error" if crate::pref!("layout.css.highlight-pseudos.enabled") => GrammarError,
+            "spelling-error" if crate::pref!("layout.css.highlight-pseudos.enabled") => SpellingError,
+            "scroll-marker" if crate::pref!("layout.css.scroll-markers.enabled") => ScrollMarker,
+            "scroll-marker-group" if crate::pref!("layout.css.scroll-markers.enabled") => ScrollMarkerGroup,
+            "view-transition" if crate::pref!("layout.css.view-transition-pseudos.enabled") => ViewTransition,
             "-servo-text-control-inner-container" => {
                 if !self.in_user_agent_stylesheet() {
                     return Err(ParseError::custom(SelectorParseErrorKind::UnexpectedIdent))
@@ -779,6 +967,38 @@ impl<'a, 'i> ::selectors::Parser<'i> for SelectorParser<'a> {
         };
 
         Ok(pseudo_element)
+    }
+
+    fn parse_functional_pseudo_element(
+        &self,
+        name: &str,
+        parser: &mut CssParser<'i>,
+    ) -> Result<PseudoElement, ParseError> {
+        let constructor: fn(AtomIdent) -> PseudoElement = match_ignore_ascii_case! { &name,
+            "picker" if crate::pref!("dom.select.customizable_select.enabled") => {
+                parser.expect_ident_matching("select")?;
+                return Ok(PseudoElement::PickerSelect);
+            },
+            "highlight" if crate::pref!("layout.css.highlight-pseudos.enabled") => {
+                PseudoElement::Highlight
+            },
+            "view-transition-group" if crate::pref!("layout.css.view-transition-pseudos.enabled") => {
+                PseudoElement::ViewTransitionGroup
+            },
+            "view-transition-image-pair" if crate::pref!("layout.css.view-transition-pseudos.enabled") => {
+                PseudoElement::ViewTransitionImagePair
+            },
+            "view-transition-new" if crate::pref!("layout.css.view-transition-pseudos.enabled") => {
+                PseudoElement::ViewTransitionNew
+            },
+            "view-transition-old" if crate::pref!("layout.css.view-transition-pseudos.enabled") => {
+                PseudoElement::ViewTransitionOld
+            },
+            _ => return Err(ParseError::custom(SelectorParseErrorKind::UnexpectedIdent)),
+        };
+        Ok(constructor(AtomIdent::new(
+            CustomIdent::parse(parser, &[])?.0,
+        )))
     }
 
     fn default_namespace(&self) -> Option<Namespace> {

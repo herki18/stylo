@@ -656,14 +656,14 @@ trait PrivateMatchMethods: TElement {
             context,
             old_values.as_deref(),
             new_values,
-            pseudo_element,
+            pseudo_element.clone(),
         );
 
         let might_need_transitions_update = self.might_need_transitions_update(
             context,
             old_values.as_deref(),
             new_values,
-            pseudo_element,
+            pseudo_element.clone(),
         );
 
         if !needs_animations_update && !might_need_transitions_update && !self.may_have_animations()

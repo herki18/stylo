@@ -13,7 +13,8 @@ use crate::parser::{
     RelativeSelectorMatchHint,
 };
 use crate::parser::{
-    NonTSPseudoClass, RelativeSelector, Selector, SelectorImpl, SelectorIter, SelectorList,
+    NonTSPseudoClass, PseudoElement, RelativeSelector, Selector, SelectorImpl, SelectorIter,
+    SelectorList,
 };
 use crate::relative_selector::cache::RelativeSelectorCachedMatch;
 use crate::tree::Element;
@@ -443,6 +444,31 @@ where
     CompoundSelectorMatchingResult::FullyMatched
 }
 
+/// Like Component::matches_for_stateless_pseudo_element(), but for pseudo-elements that match the
+/// state pseudo-classes after them against their originating element.
+fn matches_state_of_originating_element<E>(
+    component: &Component<E::Impl>,
+    element: &E,
+    context: &mut MatchingContext<E::Impl>,
+) -> bool
+where
+    E: Element,
+{
+    let mut matches_any = |list: &[Selector<E::Impl>]| {
+        list.iter().any(|selector| {
+            selector
+                .iter_raw_match_order()
+                .all(|c| matches_state_of_originating_element(c, element, context))
+        })
+    };
+    match *component {
+        Component::Negation(ref list) => !matches_any(list.slice()),
+        Component::Is(ref list) | Component::Where(ref list) => matches_any(list.slice()),
+        Component::NonTSPseudoClass(ref pc) => element.match_non_ts_pseudo_class(pc, context),
+        _ => false,
+    }
+}
+
 /// Matches a complex selector.
 #[inline(always)]
 pub fn matches_complex_selector<E>(
@@ -461,13 +487,14 @@ where
         && rightmost == SubjectOrPseudoElement::Yes
     {
         // Consume the pseudo.
-        match *iter.next().unwrap() {
+        let state_matches_originating_element = match *iter.next().unwrap() {
             Component::PseudoElement(ref pseudo) => {
                 if let Some(ref f) = context.pseudo_element_matching_fn
                     && !f(pseudo)
                 {
                     return KleeneValue::False;
                 }
+                pseudo.state_matches_originating_element()
             },
             ref other => {
                 debug_assert!(
@@ -478,9 +505,15 @@ where
                 );
                 return KleeneValue::False;
             },
-        }
+        };
 
-        if !iter.matches_for_stateless_pseudo_element() {
+        let state_matches = if state_matches_originating_element {
+            (&mut iter)
+                .all(|component| matches_state_of_originating_element(component, &element, context))
+        } else {
+            iter.matches_for_stateless_pseudo_element()
+        };
+        if !state_matches {
             return KleeneValue::False;
         }
 
@@ -1604,4 +1637,211 @@ where
     }
 
     index
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::context::{MatchingForInvalidation, NeedsSelectorFlags, SelectorCaches};
+    use crate::parser::ParseRelative;
+    use crate::parser::tests::{DummyAtom, DummyParser, DummySelectorImpl, PseudoClass};
+    use crate::tree::OpaqueElement;
+    use cssparser::Parser as CssParser;
+    use std::cell::Cell;
+
+    /// An element that only knows its name, its tree position, and whether it's hovered.
+    #[derive(Debug, Default)]
+    struct TestNode<'a> {
+        name: &'static str,
+        hovered: bool,
+        parent: Cell<Option<TestElement<'a>>>,
+        first_child: Cell<Option<TestElement<'a>>>,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    struct TestElement<'a>(&'a TestNode<'a>);
+
+    impl Element for TestElement<'_> {
+        type Impl = DummySelectorImpl;
+
+        fn opaque(&self) -> OpaqueElement {
+            OpaqueElement::new(self.0)
+        }
+
+        fn parent_element(&self) -> Option<Self> {
+            self.0.parent.get()
+        }
+
+        fn parent_node_is_shadow_root(&self) -> bool {
+            false
+        }
+
+        fn containing_shadow_host(&self) -> Option<Self> {
+            None
+        }
+
+        fn is_pseudo_element(&self) -> bool {
+            false
+        }
+
+        fn prev_sibling_element(&self) -> Option<Self> {
+            None
+        }
+
+        fn next_sibling_element(&self) -> Option<Self> {
+            None
+        }
+
+        fn first_element_child(&self) -> Option<Self> {
+            self.0.first_child.get()
+        }
+
+        fn is_html_element_in_html_document(&self) -> bool {
+            true
+        }
+
+        fn has_local_name(&self, local_name: &DummyAtom) -> bool {
+            *local_name == DummyAtom::from(self.0.name)
+        }
+
+        fn has_namespace(&self, ns: &DummyAtom) -> bool {
+            *ns == DummyAtom::default()
+        }
+
+        fn is_same_type(&self, other: &Self) -> bool {
+            self.0.name == other.0.name
+        }
+
+        fn attr_matches(
+            &self,
+            _: &NamespaceConstraint<&DummyAtom>,
+            _: &DummyAtom,
+            _: &AttrSelectorOperation<&<Self::Impl as SelectorImpl>::AttrValue>,
+        ) -> bool {
+            false
+        }
+
+        fn match_non_ts_pseudo_class(
+            &self,
+            pc: &PseudoClass,
+            _: &mut MatchingContext<Self::Impl>,
+        ) -> bool {
+            *pc == PseudoClass::Hover && self.0.hovered
+        }
+
+        fn match_pseudo_element(
+            &self,
+            _: &<Self::Impl as SelectorImpl>::PseudoElement,
+            _: &mut MatchingContext<Self::Impl>,
+        ) -> bool {
+            false
+        }
+
+        fn apply_selector_flags(&self, _: ElementSelectorFlags) {}
+
+        fn is_link(&self) -> bool {
+            false
+        }
+
+        fn is_html_slot_element(&self) -> bool {
+            false
+        }
+
+        fn has_id(&self, _: &DummyAtom, _: CaseSensitivity) -> bool {
+            false
+        }
+
+        fn has_class(&self, _: &DummyAtom, _: CaseSensitivity) -> bool {
+            false
+        }
+
+        fn has_custom_state(&self, _: &DummyAtom) -> bool {
+            false
+        }
+
+        fn imported_part(&self, _: &DummyAtom) -> Option<DummyAtom> {
+            None
+        }
+
+        fn is_part(&self, _: &DummyAtom) -> bool {
+            false
+        }
+
+        fn is_empty(&self) -> bool {
+            self.first_element_child().is_none()
+        }
+
+        fn is_root(&self) -> bool {
+            self.parent_element().is_none()
+        }
+
+        fn add_element_unique_hashes(&self, _: &mut BloomFilter) -> bool {
+            true
+        }
+    }
+
+    fn parse(input: &str) -> SelectorList<DummySelectorImpl> {
+        SelectorList::parse(
+            &DummyParser::default(),
+            &mut CssParser::new(input),
+            ParseRelative::No,
+        )
+        .unwrap()
+    }
+
+    fn matching_context<'a>(
+        mode: MatchingMode,
+        selector_caches: &'a mut SelectorCaches,
+    ) -> MatchingContext<'a, DummySelectorImpl> {
+        MatchingContext::new(
+            mode,
+            None,
+            selector_caches,
+            QuirksMode::NoQuirks,
+            NeedsSelectorFlags::No,
+            MatchingForInvalidation::No,
+        )
+    }
+
+    #[test]
+    fn state_after_stateless_pseudo_element() {
+        let hovered = TestNode {
+            name: "div",
+            hovered: true,
+            ..Default::default()
+        };
+        let not_hovered = TestNode {
+            name: "div",
+            ..Default::default()
+        };
+        let mut caches = SelectorCaches::default();
+        let mut context = matching_context(MatchingMode::ForStatelessPseudoElement, &mut caches);
+        for (selector, node, expected) in [
+            // ::scroll-marker matches states against its originating element...
+            ("div::scroll-marker", &not_hovered, true),
+            ("div::scroll-marker:hover", &hovered, true),
+            ("div::scroll-marker:hover", &not_hovered, false),
+            ("div::scroll-marker:hover:active", &hovered, false),
+            ("span::scroll-marker:hover", &hovered, false),
+            ("div::scroll-marker:not(:hover)", &hovered, false),
+            ("div::scroll-marker:not(:hover)", &not_hovered, true),
+            ("div::scroll-marker:not(:active, :hover)", &hovered, false),
+            ("div::scroll-marker:is(:active, :hover)", &hovered, true),
+            (
+                "div::scroll-marker:is(:active, :hover)",
+                &not_hovered,
+                false,
+            ),
+            // ... Other pseudo-elements never match a state.
+            ("div::marker", &hovered, true),
+            ("div::marker:hover", &hovered, false),
+        ] {
+            assert_eq!(
+                matches_selector_list(&parse(selector), TestElement(node), &mut context),
+                expected,
+                "{selector} {}",
+                node.hovered
+            );
+        }
+    }
 }
