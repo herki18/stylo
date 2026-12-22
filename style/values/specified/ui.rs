@@ -252,7 +252,7 @@ pub enum MozTheme {
 }
 
 fn svg_pointer_events_enabled(_: &ParserContext) -> bool {
-    crate::pref!("layout.css.svg-properties.enabled", gecko = true)
+    crate::pref!("layout.css.pointer-events.svg-values.enabled", gecko = true)
 }
 
 /// The pointer-events property

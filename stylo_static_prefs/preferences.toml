@@ -82,6 +82,7 @@
 "layout.css.overlay.enabled" = false
 "layout.css.overscroll-behavior.enabled" = false
 "layout.css.page-rule.enabled" = false
+"layout.css.pointer-events.svg-values.enabled" = false
 "layout.css.progress-function.enabled" = true
 "layout.css.properties-and-values.enabled" = true
 "layout.css.quotes.match-parent.enabled" = false
