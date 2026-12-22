@@ -930,6 +930,15 @@ impl Stylist {
         self.cascade_data.iter_origins()
     }
 
+    /// Returns whether the document has any @container rule.
+    ///
+    /// This includes neither the rules of shadow trees, see CascadeData::has_container_conditions(),
+    /// nor the use of container-relative units, see ComputedValueFlags::USES_CONTAINER_UNITS.
+    pub fn has_container_conditions(&self) -> bool {
+        self.iter_origins()
+            .any(|(data, _)| data.has_container_conditions())
+    }
+
     /// Does what the name says, to prevent author_data_cache to grow without
     /// bound.
     pub fn remove_unique_author_data_cache_entries(&mut self) {
@@ -3556,6 +3565,12 @@ impl CascadeData {
             num_selectors: 0,
             num_declarations: 0,
         }
+    }
+
+    /// Returns whether there is any @container rule.
+    pub fn has_container_conditions(&self) -> bool {
+        // The first entry is always ContainerConditionReference::none().
+        self.container_conditions.len() > 1
     }
 
     /// Rebuild the cascade data from a given SheetCollection, incrementally if possible.
