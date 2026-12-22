@@ -19,7 +19,7 @@ use crate::queries::values::{
 use crate::servo::media_features::PointerCapabilities;
 use crate::shared_lock::{SharedRwLock, StylesheetGuards, ToCssWithGuard};
 use crate::stylesheets::{
-    AllowImportRules, CssRuleType, DocumentStyleSheet, Origin, Stylesheet, UrlExtraData,
+    AllowImportRules, CssRule, CssRuleType, DocumentStyleSheet, Origin, Stylesheet, UrlExtraData,
 };
 use crate::stylist::Stylist;
 use crate::values::computed::font::GenericFontFamily;
@@ -183,4 +183,71 @@ fn container_units() {
             assert_eq!(length.to_computed_value(context).px(), expected, "{unit}");
         }
     });
+}
+
+#[test]
+fn page_rule() {
+    set_pref!("layout.css.page-rule.enabled", true);
+    assert_eq!(
+        rules("@page { margin-top: 10px; }"),
+        ["@page { margin-top: 10px; }"]
+    );
+    assert_eq!(rules("@page toc:first { color: red }").len(), 1);
+}
+
+#[test]
+fn counter_style_rule() {
+    set_pref!("layout.css.counter-style-at-rule.enabled", true);
+    let rules = rules("@counter-style foo { system: cyclic; symbols: ‣; suffix: \" \"; }");
+    assert_eq!(rules.len(), 1);
+    assert!(rules[0].starts_with("@counter-style foo { "));
+    assert!(rules[0].contains("system: cyclic;"));
+    assert!(rules[0].contains("symbols:"));
+    assert!(rules[0].contains("suffix:"));
+    assert!(!rules[0].contains('\n'));
+}
+
+#[test]
+fn font_feature_values_rule() {
+    let lock = SharedRwLock::new();
+    let sheet = stylesheet(
+        "@font-feature-values test_family {
+            @annotation { note: 6; }
+            @ornaments { ornament: 7; }
+            @stylistic { style: 8; }
+            @swash { flourish: 9; }
+            @character-variant { variant: 10 11; }
+            @styleset { set: 12 13 14; }
+            @historical-forms { history: 15; }
+        }",
+        Origin::Author,
+        &lock,
+    );
+    let guard = lock.read();
+    let contents = sheet.contents.read_with(&guard);
+    let [CssRule::FontFeatureValues(rule)] = contents.rules(&guard) else {
+        panic!("Expected one @font-feature-values rule");
+    };
+    assert_eq!(rule.annotation[0].value.0, 6);
+    assert_eq!(rule.ornaments[0].value.0, 7);
+    assert_eq!(rule.stylistic[0].value.0, 8);
+    assert_eq!(rule.swash[0].value.0, 9);
+    let variant = &rule.character_variant[0].value;
+    assert_eq!((variant.0, variant.1), (10, Some(11)));
+    assert_eq!(rule.styleset[0].value.0, vec![12, 13, 14]);
+    assert_eq!(rule.historical_forms[0].value.0, 15);
+
+    let serialized = rule.to_css_string(&guard).to_string();
+    assert!(serialized.starts_with("@font-feature-values test_family"));
+    for block in [
+        "@annotation",
+        "@ornaments",
+        "@stylistic",
+        "@swash",
+        "@character-variant",
+        "@styleset",
+        "@historical-forms",
+    ] {
+        assert!(serialized.contains(block), "missing {block}: {serialized}");
+    }
 }

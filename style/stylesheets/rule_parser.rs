@@ -280,7 +280,7 @@ impl AtRuleType {
             "font-face" => Self::FontFace,
             "font-feature-values" => Self::FontFeatureValues,
             "font-palette-values" if crate::pref!("layout.css.font-palette.enabled", gecko = true) => Self::FontPaletteValues,
-            "counter-style" if cfg!(feature = "gecko") => Self::CounterStyle,
+            "counter-style" if crate::pref!("layout.css.counter-style-at-rule.enabled", gecko = true) => Self::CounterStyle,
             "media" => Self::Media,
             "custom-media" if crate::pref!("layout.css.custom-media.enabled") => Self::CustomMedia,
             "container" if crate::pref!("layout.css.container-queries.enabled", gecko = true) => Self::Container,
@@ -288,7 +288,7 @@ impl AtRuleType {
             "keyframes" => Self::Keyframes(None),
             "-webkit-keyframes" => Self::Keyframes(Some(VendorPrefix::WebKit)),
             "-moz-keyframes" if cfg!(feature = "gecko") => Self::Keyframes(Some(VendorPrefix::Moz)),
-            "page" if cfg!(feature = "gecko") => Self::Page,
+            "page" if crate::pref!("layout.css.page-rule.enabled", gecko = true) => Self::Page,
             "property" if crate::pref!("layout.css.properties-and-values.enabled") => Self::Property,
             "-moz-document" if cfg!(feature = "gecko") => Self::Document,
             "import" => Self::Import,
@@ -307,7 +307,7 @@ impl AtRuleType {
                     }
 
                 // The font feature value at-rules supported within @font-feature-values.
-                if cfg!(feature = "gecko") && FontFeatureValuesBlockType::from_name(name).is_some() {
+                if FontFeatureValuesBlockType::from_name(name).is_some() {
                     return Some(Self::FontFeatureValuesBlock);
                 }
 
