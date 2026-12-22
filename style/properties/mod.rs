@@ -1055,7 +1055,10 @@ impl PropertyDeclaration {
             PropertyId::NonCustom(id) => id,
         };
 
-        context.with_property_id(Some(PropertyIdRef::from(non_custom_id)), |context| {
+        // An alias is replaced by its property at parse time, so random() has to use the same key for
+        // both. See https://drafts.csswg.org/css-cascade-5/#legacy-name-alias
+        let property_id = PropertyIdRef::from(non_custom_id.unaliased());
+        context.with_property_id(Some(property_id), |context| {
             match non_custom_id.longhand_or_shorthand() {
                 Ok(longhand_id) => {
                     parse_non_custom_property_declaration_value_into(

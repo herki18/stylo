@@ -519,6 +519,14 @@ fn initial_letter() {
 }
 
 #[test]
+fn random_key_of_alias() {
+    let property = parse_declarations("animation-delay: random(1s, 2s)");
+    let alias = parse_declarations("-webkit-animation-delay: random(1s, 2s)");
+    assert_eq!(property.len(), 1);
+    assert_eq!(property.declarations(), alias.declarations());
+}
+
+#[test]
 fn color_media_features() {
     let device = device();
     for (query, expected) in [
