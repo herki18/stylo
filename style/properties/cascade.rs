@@ -1001,8 +1001,8 @@ impl<'a> Cascade<'a> {
                     // behavior for now. Ideally, in the future, we have a pass over all
                     // implicitly-or-explicitly-inherited properties that can contain lengths and
                     // re-compute them properly, see https://github.com/w3c/csswg-drafts/issues/9397.
-                    // TODO(emilio): we need to eagerly do this for line-height as well, probably.
                     self.recompute_font_size_for_zoom_change(&mut context.builder);
+                    self.recompute_line_height_for_zoom_change(&mut context.builder);
                 }
             },
             XLang => {
@@ -1547,6 +1547,20 @@ impl<'a> Cascade<'a> {
             return;
         }
         builder.mutate_font().set_font_size(new_size);
+    }
+
+    fn recompute_line_height_for_zoom_change(&self, builder: &mut StyleBuilder) {
+        debug_assert!(self.seen.longhands.contains(LonghandId::Zoom));
+        // The other values are relative to the font, which is already zoomed.
+        let computed::LineHeight::Length(length) = *builder.get_font().get_line_height() else {
+            return;
+        };
+        let zoomed = builder.effective_zoom_for_inheritance.zoom(length.px());
+        builder
+            .mutate_font()
+            .set_line_height(computed::LineHeight::Length(
+                computed::NonNegativeLength::new(zoomed),
+            ));
     }
 
     /// Special handling of font-size: math (used for MathML).
