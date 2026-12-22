@@ -4,6 +4,7 @@
 "layout.css.alpha-color-function.enabled" = true
 "layout.css.always_underline_links" = false
 "layout.css.anchor-positioning.enabled" = false
+"layout.css.animation-composition.enabled" = false
 "layout.css.appearance-base.enabled" = false
 "layout.css.appearance.enabled" = false
 "layout.css.at-scope.enabled" = false
@@ -16,6 +17,7 @@
 "layout.css.border-shape.enabled" = false
 "layout.css.break-properties.enabled" = false
 "layout.css.color-mix-multi-color.enabled" = true
+"layout.css.color-scheme.enabled" = false
 "layout.css.column-rule.enabled" = false
 "layout.css.columns.enabled" = false
 "layout.css.contain.enabled" = false
@@ -34,14 +36,18 @@
 "layout.css.display-ruby.enabled" = false
 "layout.css.display-run-in.enabled" = false
 "layout.css.display-webkit-box.enabled" = false
+"layout.css.dominant-baseline.enabled" = false
 "layout.css.ellipse-corners.enabled" = false
 "layout.css.extended-generic-font-families.enabled" = false
 "layout.css.filter-urls.enabled" = false
 "layout.css.first-line.enabled" = false
 "layout.css.fit-content-function.enabled" = true
+"layout.css.fit-tolerance.enabled" = false
 "layout.css.flexbox-balance.enabled" = false
+"layout.css.font-optical-sizing.enabled" = false
 "layout.css.font-palette.enabled" = false
 "layout.css.font-size-adjust.enabled" = false
+"layout.css.font-synthesis-style.enabled" = false
 "layout.css.font-synthesis.enabled" = false
 "layout.css.font-tech.enabled" = false
 "layout.css.font-variant-caps.all-values.enabled" = false
@@ -58,11 +64,13 @@
 "layout.css.inert-pseudo-class.enabled" = false
 "layout.css.inherit-function.enabled" = false
 "layout.css.initial-letter.enabled" = false
+"layout.css.interactivity.enabled" = false
 "layout.css.interest-pseudo-classes.enabled" = false
 "layout.css.light-dark.images.enabled" = false
 "layout.css.line-clamp.enabled" = false
 "layout.css.margin-rules.enabled" = false
 "layout.css.marker.restricted" = true
+"layout.css.mask-image.enabled" = false
 "layout.css.masking.enabled" = false
 "layout.css.math-properties.enabled" = false
 "layout.css.motion-path-url.enabled" = false
@@ -109,6 +117,7 @@
 "layout.css.text-underline-position.enabled" = false
 "layout.css.text-wrap-style.balance.enabled" = false
 "layout.css.text-wrap-style.pretty.enabled" = false
+"layout.css.touch-action.enabled" = false
 "layout.css.transform-box.enabled" = false
 "layout.css.transitions-override-ua" = false
 "layout.css.tree-counting-functions.enabled" = false

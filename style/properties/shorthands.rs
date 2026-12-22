@@ -3491,7 +3491,15 @@ pub mod mask {
             use crate::properties::longhands::mask_origin::single_value::computed_value::T as Origin;
             use style_traits::values::SequenceWriter;
 
-            let len = self.mask_image.0.len();
+            // This longhand has its own pref on Servo.
+            #[cfg(feature = "servo")]
+            let Some(mask_image) = self.mask_image else {
+                return Ok(());
+            };
+            #[cfg(feature = "gecko")]
+            let mask_image = self.mask_image;
+
+            let len = mask_image.0.len();
             if len == 0 {
                 return Ok(());
             }
@@ -3525,7 +3533,7 @@ pub mod mask {
                     dest.write_str(", ")?;
                 }
 
-                let image = &self.mask_image.0[i];
+                let image = &mask_image.0[i];
                 let mode = &self.mask_mode.0[i];
                 let position_x = &self.mask_position_x.0[i];
                 let position_y = &self.mask_position_y.0[i];
