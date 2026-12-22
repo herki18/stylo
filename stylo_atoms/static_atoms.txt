@@ -117,6 +117,7 @@ message
 messageerror
 meter
 monospace
+monochrome
 month
 mousedown
 mousemove

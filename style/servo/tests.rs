@@ -20,7 +20,8 @@ use crate::queries::values::{
 use crate::servo::media_features::PointerCapabilities;
 use crate::shared_lock::{SharedRwLock, StylesheetGuards, ToCssWithGuard};
 use crate::stylesheets::{
-    AllowImportRules, CssRule, CssRuleType, DocumentStyleSheet, Origin, Stylesheet, UrlExtraData,
+    AllowImportRules, CssRule, CssRuleType, CustomMediaEvaluator, DocumentStyleSheet, Origin,
+    Stylesheet, UrlExtraData,
 };
 use crate::stylist::Stylist;
 use crate::values::computed::font::GenericFontFamily;
@@ -514,5 +515,29 @@ fn initial_letter() {
     });
     for value in ["0.5", "2 0", "drop", "2 3 drop", "drop 2 3", "drop 2 raise"] {
         assert_eq!(specified("initial-letter", value), "", "{value}");
+    }
+}
+
+#[test]
+fn color_media_features() {
+    let device = device();
+    for (query, expected) in [
+        ("(color)", true),
+        ("(color: 8)", true),
+        ("(min-color: 0)", true),
+        ("(color > 8)", false),
+        ("(monochrome)", false),
+        ("(monochrome: 0)", true),
+        ("(min-monochrome: 1)", false),
+    ] {
+        let url_data = url_data();
+        let mut context = parser_context(&url_data);
+        let list = MediaList::parse(&mut context, &mut Parser::new(query));
+        let result = list.evaluate(
+            &device,
+            QuirksMode::NoQuirks,
+            &mut CustomMediaEvaluator::none(),
+        );
+        assert_eq!(result, expected, "{query}");
     }
 }
