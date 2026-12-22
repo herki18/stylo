@@ -2075,6 +2075,8 @@ pub enum BreakBetween {
     Avoid,
     Left,
     Right,
+    #[cfg(feature = "servo")]
+    Column,
 }
 
 impl BreakBetween {
@@ -2091,6 +2093,8 @@ impl BreakBetween {
                 Ok(break_value)
             },
             BreakBetween::Page => Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError)),
+            #[cfg(feature = "servo")]
+            BreakBetween::Column => Err(ParseError::custom(StyleParseErrorKind::UnspecifiedError)),
         }
     }
 
@@ -2108,6 +2112,8 @@ impl BreakBetween {
             },
             BreakBetween::Page => dest.write_str("always"),
             BreakBetween::Always => Ok(()),
+            #[cfg(feature = "servo")]
+            BreakBetween::Column => Ok(()),
         }
     }
 }

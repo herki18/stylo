@@ -395,6 +395,13 @@ impl From<BackgroundOrigin> for BackgroundClip {
 pub enum ImageLayerAttachment {
     Scroll,
     Fixed,
-    #[cfg(feature = "gecko")]
+    #[parse(condition = "background_attachment_local_enabled")]
     Local,
+}
+
+fn background_attachment_local_enabled(_: &ParserContext) -> bool {
+    crate::pref!(
+        "layout.css.background-attachment.local.enabled",
+        gecko = true
+    )
 }

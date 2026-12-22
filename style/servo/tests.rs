@@ -435,3 +435,27 @@ fn display_keywords() {
     assert_eq!(run_in.inside(), DisplayInside::Flex);
     assert_eq!(run_in.equivalent_block_display(false), Display::Flex);
 }
+
+#[test]
+fn pref_gated_properties() {
+    set_pref!("layout.css.background-attachment.local.enabled", true);
+    set_pref!("layout.css.break-properties.enabled", true);
+    set_pref!("layout.css.columns.enabled", true);
+    set_pref!("layout.css.image-orientation.enabled", true);
+    set_pref!("layout.css.scroll-snap.enabled", true);
+    set_pref!("layout.css.scrollbar-gutter.enabled", true);
+    for (property, value) in [
+        ("background-attachment", "local"),
+        ("break-after", "column"),
+        ("break-before", "page"),
+        ("break-inside", "avoid-column"),
+        ("column-fill", "auto"),
+        ("image-orientation", "none"),
+        ("scroll-snap-align", "start end"),
+        ("scroll-snap-stop", "always"),
+        ("scroll-snap-type", "x mandatory"),
+        ("scrollbar-gutter", "stable both-edges"),
+    ] {
+        assert_eq!(specified(property, value), value, "{property}");
+    }
+}

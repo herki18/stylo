@@ -8,11 +8,13 @@
 "layout.css.appearance.enabled" = false
 "layout.css.at-scope.enabled" = false
 "layout.css.backdrop-filter.enabled" = false
+"layout.css.background-attachment.local.enabled" = false
 "layout.css.background-clip.border-area.enabled" = false
 "layout.css.background-clip.text.enabled" = false
 "layout.css.baseline-metric.modern.enabled" = false
 "layout.css.basic-shape-shape.enabled" = false
 "layout.css.border-shape.enabled" = false
+"layout.css.break-properties.enabled" = false
 "layout.css.color-mix-multi-color.enabled" = true
 "layout.css.column-rule.enabled" = false
 "layout.css.columns.enabled" = false
@@ -51,6 +53,7 @@
 "layout.css.highlight-pseudos.enabled" = false
 "layout.css.hyphens.enabled" = false
 "layout.css.ident-function.enabled" = true
+"layout.css.image-orientation.enabled" = false
 "layout.css.inert-pseudo-class.enabled" = false
 "layout.css.inherit-function.enabled" = false
 "layout.css.initial-letter.enabled" = false
@@ -78,7 +81,9 @@
 "layout.css.scroll-behavior.enabled" = false
 "layout.css.scroll-driven-animations.enabled" = false
 "layout.css.scroll-markers.enabled" = false
+"layout.css.scroll-snap.enabled" = false
 "layout.css.scroll-state.enabled" = false
+"layout.css.scrollbar-gutter.enabled" = false
 "layout.css.scrollbar-styling.enabled" = false
 "layout.css.starting-style-at-rules.enabled" = false
 "layout.css.stretch-size-keyword.enabled" = true
