@@ -541,3 +541,18 @@ fn color_media_features() {
         assert_eq!(result, expected, "{query}");
     }
 }
+
+#[test]
+fn marker_properties() {
+    use crate::properties::{LonghandId, PropertyFlags};
+    for (longhand, expected) in [
+        (LonghandId::LetterSpacing, true),
+        (LonghandId::TabSize, true),
+        (LonghandId::WordSpacing, true),
+        (LonghandId::Visibility, true),
+        (LonghandId::Display, false),
+    ] {
+        let applies = longhand.flags().contains(PropertyFlags::APPLIES_TO_MARKER);
+        assert_eq!(applies, expected, "{longhand:?}");
+    }
+}

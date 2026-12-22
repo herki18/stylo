@@ -1327,8 +1327,10 @@ class PropertyRestrictions:
                 "cursor",
                 "direction",
                 "hyphens",
+                "letter-spacing",
                 "line-height",
                 "quotes",
+                "tab-size",
                 "text-combine-upright",
                 "text-emphasis-color",
                 "text-emphasis-position",
@@ -1337,6 +1339,8 @@ class PropertyRestrictions:
                 "text-shadow",
                 "text-transform",
                 "unicode-bidi",
+                "visibility",
+                "word-spacing",
                 "-moz-osx-font-smoothing",
             ]
             + PropertyRestrictions.shorthand(data, "animation-range")
